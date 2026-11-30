@@ -9,11 +9,11 @@ import vector from "Collections/Vector";
 import uni_string from "uni_string";
 
 
-private fn encodedSize(immutable TableSchema schema, immutable Row row) -> int! {
+private fn encodedSize(immutable TableSchema schema, immutable Row row) -> u32! {
   if row.count() != schema.columnCount()
     return new Error("Row does not match TableSchema");
 
-  mutable int size = 4; // size for the column count line
+  mutable u32 size = 4; // size for the column count line
   
   for usize i = 0; i < schema.columnCount(); i++ {
     size = size + 1; // add size of null flag
@@ -59,7 +59,9 @@ private fn encodedSize(immutable TableSchema schema, immutable Row row) -> int! 
         if !column.type.isText() {
           return new Error("Row Value does not match schema");
         };
-        size = size + 4 + value.len();
+        const i32 text_len = value.len();
+        const u32 text_len_u32 = (text_len as u32)!;
+        size = size + 4 + text_len_u32;
       }
     };
   };
@@ -69,7 +71,8 @@ private fn encodedSize(immutable TableSchema schema, immutable Row row) -> int! 
 
 export fn encode(immutable TableSchema schema, immutable Row row) -> Record! {
   let size = encodedSize(schema, row)!;
-  let bytes = af_malloc(size);
+  const i32 size_bytes = (size as i32)!;
+  let bytes = af_malloc(size_bytes);
   mutable let cursor = bytes;
   
   let column_count = schema.columnCount();
@@ -188,7 +191,7 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
             return new Error("Truncated int value");
           };
 
-          int v = 0;
+          i32 v = 0;
           af_memcpy(?v, cursor, 4);
           cursor = cursor + 4;
           remaining = remaining - 4;
@@ -200,7 +203,7 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
             return new Error("Truncated long value");
           };
 
-          long v = 0;
+          i64 v = 0;
           af_memcpy(?v, cursor, 8);
           cursor = cursor + 8;
           remaining = remaining - 8;
@@ -236,7 +239,7 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
             return new Error("Truncated text length");
           };
 
-          int text_size = 0;
+          i32 text_size = 0;
           af_memcpy(?text_size, cursor, 4);
           cursor = cursor + 4;
           remaining = remaining - 4;
@@ -252,7 +255,8 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
           let text = new uni_string(text_bytes);
           af_free(text_bytes);
           cursor = cursor + text_size;
-          remaining = remaining - text_size;
+          const u32 text_len = (text_size as u32)!;
+          remaining = remaining - text_len;
           values.push_back(db_value.Text($text));
         }
       };
