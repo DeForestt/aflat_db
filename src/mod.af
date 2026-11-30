@@ -11,7 +11,31 @@ import uni_string from "uni_string";
 import Error from "Utils/Error";
 import {createPager, readDatabase} from "./Storage" under db;
 import vector from "Collections/Vector";
-import Index, IndexMetadata from "./Index";
+import Index, IndexMetadata, IndexSchema from "./Index";
+import {createIndexTree} from "./Index" under index_tree;
+import {decode} from "./Row/Codec" under row_codec;
+import RecordId from "./Record";
+
+private fn uniStringEquals(
+    immutable uni_string a, immutable uni_string b
+) -> bool {
+    if a.len() != b.len() {
+        return false;
+    };
+
+    mutable adr a_cursor = a.cstr();
+    mutable adr b_cursor = b.cstr();
+
+    for i32 i = 0; i < a.len(); i++ {
+        if (a_cursor as char) != (b_cursor as char) {
+            return false;
+        };
+        a_cursor = a_cursor + 1;
+        b_cursor = b_cursor + 1;
+    };
+
+    return true;
+};
 
 unique class Database {
     private Pager pager = $pager;
@@ -32,9 +56,19 @@ unique class Database {
       let entry = (await catalog.findTable(name.cstr(), name.len()))!;
 
       let table_heap = new TableHeap(my.pager, entry.firstPage);
+
+      let index_objs = new vector::<Index>();
+      foreach metadata in entry.indexes {
+        let md = metadata.clone();
+        let idx = new Index(my.pager, $md);
+        index_objs.push_back($idx);
+      };
+
       let table_schema = $entry.getSchema();
 
-      let tab = new Table($table_heap, $table_schema, new vector::<Index>());
+      let tab = new Table(
+          $table_heap, $table_schema, $index_objs,
+          my.pager, my.catalogPage());
 
       return tab;
     };
@@ -88,9 +122,89 @@ unique class Database {
         );
 
         let tab = new Table(
-            $table_heap, $table_schema, new vector::<Index>());
+            $table_heap, $table_schema, new vector::<Index>(),
+            my.pager, my.catalogPage());
 
         return tab;
+    };
+
+    // Creates an index on an existing table: allocates the index
+    // tree's root page, registers the index in the table's catalog
+    // entry, and builds the tree over the rows already in the heap
+    // through the same insert path live writes use. Returns the
+    // live Index; tables fetched afterwards through table() carry
+    // it too, so their inserts keep it up to date.
+    async fn createIndex(
+        uni_string &&table_name, IndexSchema &&schema
+    ) -> Index! {
+        let catalog_heap = new TableHeap(
+            my.pager,
+            my.catalogPage()
+        );
+        let catalog = new Catalog($catalog_heap);
+
+        let entry = (await catalog.findTable(
+            table_name.cstr(), table_name.len()))!;
+        const i64 first_page = entry.firstPage;
+
+        foreach existing in entry.indexes {
+            if uniStringEquals(
+                existing.getSchema().name, schema.name) {
+                return new Error("Index already exists");
+            };
+        };
+
+        let index = (await index_tree.createIndexTree(
+            my.pager, schema.clone()))!;
+        const i64 root_page = index.rootPage();
+
+        let __md = (await catalog.addIndex(
+            table_name.cstr(), table_name.len(),
+            schema.clone(), root_page))!;
+
+        let table_schema = $entry.getSchema();
+        const i32 column = schema.column;
+        const usize column_index = (column as usize)!;
+        let __built = (await my.buildIndex(
+            index, table_schema, first_page, column_index))!;
+
+        // The build may have split the root; persist its final page.
+        const i64 new_root = index.takeRootPageChange();
+        if new_root >= 0 {
+            let __persisted = (await catalog.updateIndexRootPage(
+                table_name.cstr(), table_name.len(),
+                schema.name, new_root))!;
+        };
+
+        return index;
+    };
+
+    // Inserts every row already in a table heap into a freshly
+    // created index, keyed by the index's column.
+    private async fn buildIndex(
+        Index index, immutable TableSchema schema,
+        i64 first_page, usize column_index
+    ) -> bool! {
+        let heap = new TableHeap(my.pager, first_page);
+        let scan = heap.scan();
+
+        while true {
+            let next = await scan.next();
+
+            if next.isNone() {
+                return true;
+            };
+
+            let heap_record =
+                $next.toResult("Failed to get record")!;
+            let row = row_codec.decode(
+                schema, heap_record.record)!;
+            let key = row.get(column_index)!;
+            let record_id = new RecordId(
+                heap_record.pageId, heap_record.slotId);
+            let __insert = (await index.insert(
+                key.clone(), $record_id))!;
+        };
     };
     fn close() -> i32 {
         return my.pager.close();
