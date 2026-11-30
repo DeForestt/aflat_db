@@ -10,11 +10,11 @@ unique class Row {
     return my;
   };
 
-  safe fn count() -> int {
+  safe fn count() -> usize {
     return my.values.count();
   };
 
-  fn get(int i) -> &DBValue! {
+  fn get(usize i) -> &DBValue! {
     return my.values.get(i).toResult("Failed To find Expected DBValue");
   };
 

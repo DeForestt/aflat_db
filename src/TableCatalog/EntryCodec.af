@@ -104,13 +104,13 @@ export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> int!
   return 0 + cursor - start;
 };
 
-export fn decode(immutable adr bytes, int size) -> TableCatalogEntry! {
+export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
   if size < 4 {
     return new Error("Truncated table name length");
   };
 
   mutable adr cursor = bytes;
-  mutable int remaining = size;
+  mutable u32 remaining = size;
 
   int table_name_length = 0;
   af_memcpy(?table_name_length, cursor, 4);
@@ -142,7 +142,7 @@ export fn decode(immutable adr bytes, int size) -> TableCatalogEntry! {
     return new Error("Truncated column count");
   };
 
-  int column_count = 0;
+  u32 column_count = 0;
   af_memcpy(?column_count, cursor, 4);
   cursor = cursor + 4;
   remaining = remaining - 4;

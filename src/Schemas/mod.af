@@ -24,11 +24,11 @@ unique class TableSchema {
         return my;
     };
 
-    safe fn columnCount() -> int {
+    safe fn columnCount() -> usize {
       return my.columns.count();
     };
 
-    fn column(int i) -> &ColumnSchema! {
+    fn column(usize i) -> &ColumnSchema! {
       return my.columns.get(i).toResult("Failed to find spesified column");
     };
 };

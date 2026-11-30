@@ -23,27 +23,27 @@ unique class Slot {
 
 unique class SlottedPage {
     private Page page = $page;
-    private int HEADER_SIZE = 16;
-    private int SLOT_SIZE = 8;
+    private u32 HEADER_SIZE = 16;
+    private u32 SLOT_SIZE = 8;
 
     fn init(Page &&page) -> Self {
         return my;
     };
 
-    private fn writeRecordForSlot(int slot_id, immutable adr bytes, int size) -> bool! {
+    private fn writeRecordForSlot(u32 slot_id, immutable adr bytes, u32 size) -> bool! {
         if my.freeSpace() < size {
             return new Error("Not enough room");
         };
 
-        const int record_offset = my.freeEnd() - size;
+        const u32 record_offset = my.freeEnd() - size;
 
         af_memcpy(
             my.page.data + record_offset,
             bytes,
-            size
+            size as wrap int
         );
 
-        const int slot_offset =
+        const u32 slot_offset =
             my.HEADER_SIZE + (slot_id * my.SLOT_SIZE);
 
         af_memcpy(
@@ -94,28 +94,28 @@ unique class SlottedPage {
       return;
     };
 
-    safe fn slotCount() -> int {
-      int value = 0;
+    safe fn slotCount() -> u32 {
+      u32 value = 0;
       af_memcpy(?value, my.page.data + 8, 4);
       return value;
     };
 
-    safe fn freeEnd() -> int {
-      int value = 0;
+    safe fn freeEnd() -> u32 {
+      u32 value = 0;
       af_memcpy(?value, my.page.data + 12, 4);
       return value;
     };
 
-    safe fn freeSpace() -> int {
+    safe fn freeSpace() -> u32 {
       return my.freeEnd() - my.freeStart();
     };
 
-    safe fn freeStart() -> int {
+    safe fn freeStart() -> u32 {
       return my.HEADER_SIZE + (my.slotCount() * my.SLOT_SIZE);
     };
 
-    safe private fn allocateSlotId() -> int {
-      for int i = 0; i < my.slotCount(); i++ {
+    safe private fn allocateSlotId() -> u32 {
+      for u32 i = 0; i < my.slotCount(); i++ {
         let slot_offset = my.HEADER_SIZE + (i * my.SLOT_SIZE);
         int record_offset = 0;
         af_memcpy(?record_offset, my.page.data + slot_offset, 4);
@@ -124,12 +124,12 @@ unique class SlottedPage {
       return my.slotCount();
     };
 
-    safe fn canInsert(int size) -> bool {
+    safe fn canInsert(u32 size) -> bool {
         const int current_slot_count = my.slotCount();
         const int slot_id = my.allocateSlotId();
         const bool reusing_slot = slot_id < current_slot_count;
 
-        mutable int required_space = size;
+        mutable let required_space = size;
 
         if !reusing_slot {
             required_space = required_space + my.SLOT_SIZE;
@@ -174,15 +174,15 @@ unique class SlottedPage {
       return slot_id;
     };
 
-    fn read(int slot_id) -> RecordView! {
+    fn read(u32 slot_id) -> RecordView! {
       if (slot_id < 0) | (slot_id >= my.slotCount()) {
             return new Error("Invalid slot ID");
         };
 
         let slot_offset = my.HEADER_SIZE + (slot_id * my.SLOT_SIZE);
 
-        int record_offset = 0;
-        int record_size = 0;
+        u32 record_offset = 0;
+        u32 record_size = 0;
 
         af_memcpy(?record_offset, my.page.data + slot_offset, 4);
         af_memcpy(?record_size, my.page.data + slot_offset + 4, 4);

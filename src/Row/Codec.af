@@ -15,7 +15,7 @@ private fn encodedSize(immutable TableSchema schema, immutable Row row) -> int! 
 
   mutable int size = 4; // size for the column count line
   
-  for int i = 0; i < schema.columnCount(); i++ {
+  for usize i = 0; i < schema.columnCount(); i++ {
     size = size + 1; // add size of null flag
     let value = row.get(i)!;
     let column = schema.column(i)!;
@@ -77,7 +77,7 @@ export fn encode(immutable TableSchema schema, immutable Row row) -> Record! {
   af_memcpy(cursor, ?column_count, 4);
   cursor = cursor + 4;
 
-  for int i = 0; i < column_count; i++ {
+  for usize i = 0; i < column_count; i++ {
     let value = row.get(i)!;
 
     match value {
@@ -150,7 +150,7 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
     mutable adr cursor = record.data;
     mutable let remaining = record.size;
     
-    int column_count = 0; // this allocates an int on the stack
+    u32 column_count = 0; // this allocates an int on the stack
     af_memcpy(?column_count, cursor, 4); // copy the actual column_count into the stack
     cursor = cursor + 4;
     remaining = remaining - 4;
@@ -161,7 +161,7 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
 
     let values = new vector::<DBValue>(column_count);
 
-    for int i = 0; i < column_count; i++ {
+    for usize i = 0; i < column_count; i++ {
       if remaining < 1 {
         return new Error("Truncated row");
       };
