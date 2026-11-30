@@ -1,0 +1,416 @@
+.needs <std>
+import Page from "../Pager/Page";
+import DBValue from "../DBValue";
+import {Null, Int, Long, Float, Bool, Text} from "../DBValue" under db_value;
+import Error from "Utils/Error";
+import {reject, resultWrapper} from "Utils/result" under result;
+import vector from "Collections/Vector";
+import uni_string from "uni_string";
+
+// On-disk layout of one index node page (page size 4096, the same page
+// size SlottedPage assumes). The layout follows the SlottedPage
+// discipline: slots grow down from the header, entry bytes grow up from
+// the end of the page.
+//
+// Header, 32 bytes:
+//   offset 0:  i64 rightSibling  (leaves only; -1 = none)
+//   offset 8:  u32 entryCount
+//   offset 12: u32 freeEnd       (offset of the lowest entry byte)
+//   offset 16: i64 leftmostChild (internal nodes only; -1 in leaves)
+//   offset 24: u8  isLeaf        (1 = leaf, 0 = internal)
+//   offset 25..32: reserved, zero
+//
+// Slots: entryCount slots of 8 bytes starting at offset 32, kept in
+// sorted order; each slot is an i32 offset + i32 length for one entry.
+//
+// Entry bytes: a self-describing key followed by a payload.
+//   key: 1-byte tag (0 Null, 1 Int, 2 Long, 3 Float, 4 Bool, 5 Text),
+//        then the payload in the same shape Row/Codec uses per value:
+//        Int i32, Long i64, Float 4 bytes, Bool 1 byte,
+//        Text i32 length + bytes, Null nothing.
+//   leaf payload:     RecordId (pageId i64 + slotId u32, 12 bytes)
+//   internal payload: separator RecordId (12 bytes) + child pageId i64
+//        (8 bytes). The separator is the smallest (key, RecordId) pair
+//        of the child it points to, so ordering over pairs is total and
+//        duplicate keys never make routing ambiguous. Internal entry i
+//        pairs with child i; leftmostChild is the child before the
+//        first separator.
+//
+// Entries sort by (key, RecordId): DBValue.compare first, then pageId,
+// then slotId.
+
+unique class NodeEntry {
+  DBValue key = $key;
+  i64 idPage = idPage;
+  u32 idSlot = idSlot;
+  i64 child = child;
+
+  fn init(DBValue &&key, i64 idPage, u32 idSlot, i64 child) -> Self {
+    return my;
+  };
+
+  fn clone() -> NodeEntry {
+    return new NodeEntry(
+        my.key.clone(), my.idPage, my.idSlot, my.child);
+  };
+};
+
+export fn keySize(immutable DBValue key) -> u32! {
+  match key {
+    Null => return 1,
+    Int => return 5,
+    Long => return 9,
+    Float => return 5,
+    Bool => return 2,
+    Text(value) => {
+      const i32 total = value.len() + 5;
+      return (total as u32)!;
+    }
+  };
+};
+
+export fn entryBytes(immutable NodeEntry entry, bool leaf) -> u32! {
+  const u32 key_bytes = keySize(entry.key)!;
+  if leaf {
+    return key_bytes + 12;
+  };
+  return key_bytes + 20;
+};
+
+export fn entriesFit(
+    immutable vector::<NodeEntry> entries, bool leaf
+) -> bool! {
+  const usize count = entries.count();
+  mutable u32 total = 32;
+  for usize i = 0; i < count; i++ {
+    let entry = entries.get(i).toResult("index entry")!;
+    const u32 bytes = entryBytes(entry, leaf)!;
+    total = total + bytes + 8;
+  };
+  return total <= 4096;
+};
+
+export fn writeKey(mutable adr cursor, immutable DBValue key) -> u32! {
+  match key {
+    Null => {
+      const u8 tag = 0;
+      af_memcpy(cursor, ?tag, 1);
+      return 1;
+    },
+    Int(value) => {
+      const u8 tag = 1;
+      af_memcpy(cursor, ?tag, 1);
+      af_memcpy(cursor + 1, ?value, 4);
+      return 5;
+    },
+    Long(value) => {
+      const u8 tag = 2;
+      af_memcpy(cursor, ?tag, 1);
+      af_memcpy(cursor + 1, ?value, 8);
+      return 9;
+    },
+    Float(value) => {
+      const u8 tag = 3;
+      af_memcpy(cursor, ?tag, 1);
+      af_memcpy(cursor + 1, ?value, 4);
+      return 5;
+    },
+    Bool(value) => {
+      const u8 tag = 4;
+      af_memcpy(cursor, ?tag, 1);
+      af_memcpy(cursor + 1, ?value, 1);
+      return 2;
+    },
+    Text(value) => {
+      const u8 tag = 5;
+      af_memcpy(cursor, ?tag, 1);
+      const i32 len = value.len();
+      af_memcpy(cursor + 1, ?len, 4);
+      af_memcpy(cursor + 5, value.cstr(), len);
+      const i32 total = len + 5;
+      return (total as u32)!;
+    }
+  };
+};
+
+export fn readKey(immutable adr cursor) -> DBValue! {
+  u8 tag = 0;
+  af_memcpy(?tag, cursor, 1);
+
+  if tag == 0 {
+    return db_value.Null();
+  };
+
+  if tag == 1 {
+    i32 value = 0;
+    af_memcpy(?value, cursor + 1, 4);
+    return db_value.Int(value);
+  };
+
+  if tag == 2 {
+    i64 value = 0;
+    af_memcpy(?value, cursor + 1, 8);
+    return db_value.Long(value);
+  };
+
+  if tag == 3 {
+    float value = 0.0;
+    af_memcpy(?value, cursor + 1, 4);
+    return db_value.Float(value);
+  };
+
+  if tag == 4 {
+    bool value = false;
+    af_memcpy(?value, cursor + 1, 1);
+    return db_value.Bool(value);
+  };
+
+  if tag == 5 {
+    i32 len = 0;
+    af_memcpy(?len, cursor + 1, 4);
+    if len < 0 {
+      return new Error("Invalid index key text length");
+    };
+    const adr bytes = af_malloc(len + 1);
+    af_memcpy(bytes, cursor + 5, len);
+    (bytes + len) =: '\0';
+    let text = new uni_string(bytes);
+    af_free(bytes);
+    return db_value.Text($text);
+  };
+
+  return new Error("Invalid index key tag");
+};
+
+export fn comparePair(
+    immutable DBValue a_key, i64 a_page, u32 a_slot,
+    immutable DBValue b_key, i64 b_page, u32 b_slot
+) -> i32! {
+  const i32 by_key = a_key.compare(b_key)!;
+  if by_key != 0 {
+    return by_key;
+  };
+  if a_page < b_page return -1;
+  if a_page > b_page return 1;
+  if a_slot < b_slot return -1;
+  if a_slot > b_slot return 1;
+  return 0;
+};
+
+// First index whose entry pair is >= the target pair.
+export fn lowerBound(
+    immutable vector::<NodeEntry> entries,
+    immutable DBValue key, i64 page, u32 slot
+) -> usize! {
+  const usize count = entries.count();
+  mutable usize lo = 0;
+  mutable usize hi = count;
+  while lo < hi {
+    const usize mid = lo + (hi - lo) / 2;
+    let entry = entries.get(mid).toResult("index entry")!;
+    const i32 cmp = comparePair(
+        entry.key, entry.idPage, entry.idSlot, key, page, slot)!;
+    if cmp < 0 {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    };
+  };
+  return lo;
+};
+
+// First index whose entry pair is > the target pair.
+export fn upperBound(
+    immutable vector::<NodeEntry> entries,
+    immutable DBValue key, i64 page, u32 slot
+) -> usize! {
+  const usize count = entries.count();
+  mutable usize lo = 0;
+  mutable usize hi = count;
+  while lo < hi {
+    const usize mid = lo + (hi - lo) / 2;
+    let entry = entries.get(mid).toResult("index entry")!;
+    const i32 cmp = comparePair(
+        entry.key, entry.idPage, entry.idSlot, key, page, slot)!;
+    if cmp <= 0 {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    };
+  };
+  return lo;
+};
+
+unique class IndexNode {
+  private Page page = $page;
+  private u32 HEADER_SIZE = 32;
+  private u32 SLOT_SIZE = 8;
+  private u32 PAGE_SIZE = 4096;
+
+  fn init(Page &&page) -> Self {
+    return my;
+  };
+
+  fn initialize(bool leaf) -> void {
+    i64 sibling = -1;
+    u32 count = 0;
+    u32 free_end = 4096;
+    i64 leftmost = -1;
+    bool is_leaf = leaf;
+    af_memcpy(my.page.data, ?sibling, 8);
+    af_memcpy(my.page.data + 8, ?count, 4);
+    af_memcpy(my.page.data + 12, ?free_end, 4);
+    af_memcpy(my.page.data + 16, ?leftmost, 8);
+    af_memcpy(my.page.data + 24, ?is_leaf, 1);
+    return;
+  };
+
+  safe fn id() -> i64 {
+    return my.page.id;
+  };
+
+  fn isLeaf() -> bool {
+    bool value = false;
+    af_memcpy(?value, my.page.data + 24, 1);
+    return value;
+  };
+
+  fn entryCount() -> u32 {
+    u32 value = 0;
+    af_memcpy(?value, my.page.data + 8, 4);
+    return value;
+  };
+
+  fn rightSibling() -> i64 {
+    i64 value = -1;
+    af_memcpy(?value, my.page.data, 8);
+    return value;
+  };
+
+  fn setRightSibling(i64 page_id) -> void {
+    af_memcpy(my.page.data, ?page_id, 8);
+    return;
+  };
+
+  fn leftmostChild() -> i64 {
+    i64 value = -1;
+    af_memcpy(?value, my.page.data + 16, 8);
+    return value;
+  };
+
+  fn setLeftmostChild(i64 page_id) -> void {
+    af_memcpy(my.page.data + 16, ?page_id, 8);
+    return;
+  };
+
+  fn loadEntries() -> vector::<NodeEntry>! {
+    const bool leaf = my.isLeaf();
+    const u32 count = my.entryCount();
+    let entries = new vector::<NodeEntry>();
+
+    for u32 i = 0; i < count; i++ {
+      const u32 slot_offset = my.HEADER_SIZE + (i * my.SLOT_SIZE);
+      i32 entry_offset = 0;
+      i32 entry_length = 0;
+      af_memcpy(?entry_offset, my.page.data + slot_offset, 4);
+      af_memcpy(?entry_length, my.page.data + slot_offset + 4, 4);
+
+      if entry_offset < 0 | entry_length <= 0 {
+        return new Error("Invalid index node entry");
+      };
+
+      mutable adr cursor = my.page.data + entry_offset;
+      let key = readKey(cursor)!;
+      const u32 key_bytes = keySize(key)!;
+      cursor = cursor + key_bytes;
+
+      i64 id_page = 0;
+      af_memcpy(?id_page, cursor, 8);
+      cursor = cursor + 8;
+      u32 id_slot = 0;
+      af_memcpy(?id_slot, cursor, 4);
+      cursor = cursor + 4;
+
+      i64 child = -1;
+      if !leaf {
+        af_memcpy(?child, cursor, 8);
+      };
+
+      entries.push_back(new NodeEntry($key, id_page, id_slot, child));
+    };
+
+    return entries;
+  };
+
+  // Rewrites the node's slots and entry bytes from the given sorted
+  // entries. The leaf flag, sibling link, and leftmost child live in
+  // the header and are managed through the setters, not here; this
+  // only rewrites entryCount and freeEnd.
+  fn storeEntries(immutable vector::<NodeEntry> entries) -> bool! {
+    const bool leaf = my.isLeaf();
+    const usize count = entries.count();
+    const u32 count_u32 = (count as u32)!;
+
+    mutable u32 total = 0;
+    for usize i = 0; i < count; i++ {
+      let entry = entries.get(i).toResult("index entry")!;
+      const u32 bytes = entryBytes(entry, leaf)!;
+      total = total + bytes;
+    };
+
+    if my.HEADER_SIZE + (count_u32 * my.SLOT_SIZE) + total
+        > my.PAGE_SIZE {
+      return new Error("Index node entries do not fit on a page");
+    };
+
+    mutable u32 offset = my.PAGE_SIZE - total;
+    const u32 free_end = offset;
+
+    for usize i = 0; i < count; i++ {
+      let entry = entries.get(i).toResult("index entry")!;
+      const u32 bytes = entryBytes(entry, leaf)!;
+      const i64 id_page = entry.idPage;
+      const u32 id_slot = entry.idSlot;
+      const i64 child = entry.child;
+
+      mutable adr cursor = my.page.data + offset;
+      const u32 written_key = writeKey(cursor, entry.key)!;
+      cursor = cursor + written_key;
+      af_memcpy(cursor, ?id_page, 8);
+      cursor = cursor + 8;
+      af_memcpy(cursor, ?id_slot, 4);
+      cursor = cursor + 4;
+      if !leaf {
+        af_memcpy(cursor, ?child, 8);
+      };
+
+      const u32 i_u32 = (i as u32)!;
+      const u32 slot_offset =
+          my.HEADER_SIZE + (i_u32 * my.SLOT_SIZE);
+      const i32 offset_i32 = (offset as i32)!;
+      const i32 bytes_i32 = (bytes as i32)!;
+      af_memcpy(my.page.data + slot_offset, ?offset_i32, 4);
+      af_memcpy(my.page.data + slot_offset + 4, ?bytes_i32, 4);
+
+      offset = offset + bytes;
+    };
+
+    af_memcpy(my.page.data + 8, ?count_u32, 4);
+    af_memcpy(my.page.data + 12, ?free_end, 4);
+    return true;
+  };
+
+  fn release() -> Page {
+    return $my.page;
+  };
+};
+
+export fn createNode(Page &&page, bool leaf) -> IndexNode {
+  let node = new IndexNode($page);
+  node.initialize(leaf);
+  return node;
+};
+
+export fn openNode(Page &&page) -> IndexNode {
+  return new IndexNode($page);
+};
