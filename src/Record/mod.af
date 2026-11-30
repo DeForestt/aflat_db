@@ -1,10 +1,10 @@
 .needs <std>
 
 unique class RecordId {
-    long pageId = pageId;
-    int slotId = slotId;
+    i64 pageId = pageId;
+    u32 slotId = slotId;
 
-    fn init(long pageId, int slotId) -> Self {
+    fn init(i64 pageId, u32 slotId) -> Self {
         return my;
     };
 
@@ -29,11 +29,11 @@ unique class RecordView {
 
 
 unique class Record {
-  adr data = af_malloc(view.size as wrap int);
+  adr data = af_malloc(view.size as wrap i32);
   u32 size = view.size;
 
   fn init(immutable RecordView view) {
-    af_memcpy(my.data, view.data, my.size as wrap int);
+    af_memcpy(my.data, view.data, my.size as wrap i32);
     return my;
   };
 

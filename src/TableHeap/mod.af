@@ -10,14 +10,14 @@ import {loan} from "Memory" under box;
 
 unique class TableHeap {
     private loan Pager pager = pager;
-    private long firstPage = firstPage;
+    private i64 firstPage = firstPage;
 
 
-    fn init(Pager pager, long firstPage) -> Self {
+    fn init(Pager pager, i64 firstPage) -> Self {
         return my;
     };
 
-    async fn insert(immutable adr bytes, int size) -> RecordId! {
+    async fn insert(immutable adr bytes, u32 size) -> RecordId! {
         const LockGuard __guard =
             await my.pager.operationGuard();
 
@@ -25,7 +25,7 @@ unique class TableHeap {
           return new Error("Record is too large for a database page");
         };
 
-        mutable long page_id = my.firstPage;
+        mutable i64 page_id = my.firstPage;
 
         while true {
           let raw = (await my.pager.readPage(page_id))!;
@@ -33,7 +33,7 @@ unique class TableHeap {
 
           // Existing page can take it.
           if page.canInsert(size) {
-            const int slot_id = page.insert(bytes, size)!;
+            const u32 slot_id = page.insert(bytes, size)!;
 
             let updated = page.release();
             let __ = (await my.pager.writePage(updated))!;
@@ -42,17 +42,17 @@ unique class TableHeap {
 
           // A deletion leaves the record body behind. Compact once and retry
           // before moving farther down the heap chain.
-          const int reclaimed = page.compact()!;
+          const i32 reclaimed = page.compact()!;
 
           if page.canInsert(size) {
-            const int slot_id = page.insert(bytes, size)!;
+            const u32 slot_id = page.insert(bytes, size)!;
 
             let updated = page.release();
             let __ = (await my.pager.writePage(updated))!;
             return new RecordId(page_id, slot_id);
           };
 
-          const long next_page = page.nextPage();
+          const i64 next_page = page.nextPage();
 
           if next_page >= 0 {
             // Compaction changed this page even though it did not free enough
@@ -67,7 +67,7 @@ unique class TableHeap {
 
           // End of the chain. Allocate another page.
           let new_raw = (await my.pager.allocatePage())!;
-          const long new_page_id = new_raw.id;
+          const i64 new_page_id = new_raw.id;
           let new_page = slotted.create($new_raw)!;
 
           // Link current tail to new page.
@@ -77,7 +77,7 @@ unique class TableHeap {
           let __ = (await my.pager.writePage(old_raw))!;
 
           // Insert into the new page.
-          const int slot_id = new_page.insert(bytes, size)!;
+          const u32 slot_id = new_page.insert(bytes, size)!;
 
           let updated_new_raw = new_page.release();
           let __ = (await my.pager.writePage(updated_new_raw))!;
@@ -100,7 +100,7 @@ unique class TableHeap {
         return await my.removeAt(id.pageId, id.slotId);
     };
 
-    async fn removeAt(long pageId, int slotId) -> bool! {
+    async fn removeAt(i64 pageId, u32 slotId) -> bool! {
         const LockGuard __guard =
             await my.pager.operationGuard();
 
@@ -115,11 +115,11 @@ unique class TableHeap {
         return true;
     };
 
-    async fn update(immutable RecordId id, immutable adr bytes, int size) -> bool! {
+    async fn update(immutable RecordId id, immutable adr bytes, u32 size) -> bool! {
       return await my.updateAt(id.pageId, id.slotId, bytes, size);
     };
 
-    async fn updateAt(long pageId, int slotId, immutable adr bytes, int size) -> bool! {
+    async fn updateAt(i64 pageId, u32 slotId, immutable adr bytes, u32 size) -> bool! {
       const LockGuard __guard =
           await my.pager.operationGuard();
 
@@ -134,7 +134,7 @@ unique class TableHeap {
       return true;
     };
 
-    async fn readRawPage(long pageId) -> Page! {
+    async fn readRawPage(i64 pageId) -> Page! {
       const LockGuard __guard =
           await my.pager.operationGuard();
       return await my.pager.readPage(pageId);
@@ -144,7 +144,7 @@ unique class TableHeap {
       return new TableScan(my, my.firstPage);
     };
 
-    fn close() -> int {
+    fn close() -> i32 {
       return my.pager.close();
     };
 

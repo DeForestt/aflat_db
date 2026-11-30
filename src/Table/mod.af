@@ -23,7 +23,9 @@ unique class Table {
       let id = (await my.heap.insert(record.data, record.size))!;
 
       foreach index in my.indexes {
-        let key = row.get(index.getSchema().column)!;
+        const i32 column = index.getSchema().column;
+        const usize column_index = (column as usize)!;
+        let key = row.get(column_index)!;
         let __insert = (await index.insert(key.clone(), id.clone()))!;
       };
 
@@ -39,7 +41,7 @@ unique class Table {
       return await my.heap.remove(id);
     };
 
-    async fn removeAt(long pageId, int slotId) -> bool! {
+    async fn removeAt(i64 pageId, u32 slotId) -> bool! {
       return await my.heap.removeAt(pageId, slotId);
     };
 
@@ -48,7 +50,7 @@ unique class Table {
       return await my.heap.update(id, record.data, record.size);
     };
 
-    async fn updateAt(long pageId, int slotId, immutable Row row) -> bool! {
+    async fn updateAt(i64 pageId, u32 slotId, immutable Row row) -> bool! {
       let record = row_codec.encode(my.schema, row)!;
       return await my.heap.updateAt(pageId, slotId, record.data, record.size);
     };

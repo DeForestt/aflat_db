@@ -2,11 +2,11 @@
 import Row from "../Row";
 
 unique class TableRecord {
-    long pageId = pageId;
-    int slotId = slotId;
+    i64 pageId = pageId;
+    u32 slotId = slotId;
     Row row = $row;
 
-    fn init(long pageId, int slotId, Row &&row) -> Self {
+    fn init(i64 pageId, u32 slotId, Row &&row) -> Self {
         return my;
     };
 };
