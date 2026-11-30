@@ -1,0 +1,171 @@
+.needs <std>
+.needs <test>
+.needs <asm.gs>
+
+import {describe, it, assertEqual, assertTrue} from "ATest" under test;
+import {createPager, readDatabase} from "../../Storage" under db;
+import Database from "../../mod";
+import TableSchema, ColumnSchema from "../../Schemas";
+import {Int, Text, Bool} from "../../Schemas/Types" under db_type;
+import DBValue from "../../DBValue";
+import {Int, Text, Bool} from "../../DBValue" under db_value;
+import Row from "../../Row";
+import vector from "Collections/Vector";
+import IndexSchema from "../../Index";
+import uni_string from "uni_string";
+
+fn integrationTestSchema(immutable adr name) -> TableSchema {
+    let columns = new vector::<ColumnSchema>(3);
+    columns.push_back(new ColumnSchema(
+        new uni_string("id"), db_type.Int(), false));
+    columns.push_back(new ColumnSchema(
+        new uni_string("name"), db_type.Text(), false));
+    columns.push_back(new ColumnSchema(
+        new uni_string("active"), db_type.Bool(), false));
+    return new TableSchema(
+        new uni_string(name), $columns, new vector::<IndexSchema>());
+};
+
+fn integrationTestRow(i32 id, immutable adr name) -> Row {
+    let values = new vector::<DBValue>(3);
+    values.push_back(db_value.Int(id));
+    values.push_back(db_value.Text(new uni_string(name)));
+    values.push_back(db_value.Bool(true));
+    return new Row($values);
+};
+
+fn integrationTestAssertId(Row row, i32 expected) -> void {
+    match row.get(0).expect("missing id") {
+        Int(value) => { test.assertEqual(expected, value); },
+        _ => { test.assertTrue(false); }
+    };
+    return;
+};
+
+export fn register() -> void {
+    test.describe("Index integration", fn () {
+        test.it("builds an index over existing rows and maintains it", fn () {
+            const adr path = "/tmp/aflat-db-index-build-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_id = new uni_string("by_id");
+
+            let schema = integrationTestSchema("users");
+            let users = (run database.createTable($schema))!;
+            let first_row = integrationTestRow(1, "Alice");
+            let __first = (run users.insert(first_row))!;
+            let second_row = integrationTestRow(2, "Bobby");
+            let __second = (run users.insert(second_row))!;
+            let third_row = integrationTestRow(3, "Carol");
+            let __third = (run users.insert(third_row))!;
+
+            let idx_schema = new IndexSchema(
+                new uni_string("by_id"), 0, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let fetched = (run database.table(`users`))!;
+            let key2 = db_value.Int(2);
+            let found_id = (run fetched.findByIndex(by_id, key2))!;
+            let row = (run fetched.getById(found_id))!;
+            integrationTestAssertId(row, 2);
+
+            // Rows inserted after the index exists are indexed
+            // through the table's own insert path.
+            let fourth_row = integrationTestRow(4, "Dana");
+            let __fourth = (run fetched.insert(fourth_row))!;
+            let key4 = db_value.Int(4);
+            let fourth_id = (run fetched.findByIndex(by_id, key4))!;
+            let fourth = (run fetched.getById(fourth_id))!;
+            integrationTestAssertId(fourth, 4);
+
+            let key99 = db_value.Int(99);
+            test.assertTrue((run fetched.findByIndex(
+                by_id, key99)).isErr());
+            let missing = new uni_string("missing");
+            let key1 = db_value.Int(1);
+            test.assertTrue((run fetched.findByIndex(
+                missing, key1)).isErr());
+            database.close();
+        });
+
+        test.it("persists an index across close and reopen", fn () {
+            const adr path = "/tmp/aflat-db-index-reopen-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_id = new uni_string("by_id");
+
+            let schema = integrationTestSchema("users");
+            let users = (run database.createTable($schema))!;
+            let first_row = integrationTestRow(1, "Alice");
+            let __first = (run users.insert(first_row))!;
+            let second_row = integrationTestRow(2, "Bobby");
+            let __second = (run users.insert(second_row))!;
+
+            let idx_schema = new IndexSchema(
+                new uni_string("by_id"), 0, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+            database.close();
+
+            let reopened_pager = (run db.readDatabase(path))!;
+            let reopened = new Database($reopened_pager);
+            let fetched = (run reopened.table(`users`))!;
+            let key1 = db_value.Int(1);
+            let found_id = (run fetched.findByIndex(by_id, key1))!;
+            let row = (run fetched.getById(found_id))!;
+            integrationTestAssertId(row, 1);
+            reopened.close();
+        });
+
+        test.it("persists a split root across close and reopen", fn () {
+            const adr path = "/tmp/aflat-db-index-root-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_id = new uni_string("by_id");
+
+            let schema = integrationTestSchema("users");
+            let __users = (run database.createTable($schema))!;
+
+            let idx_schema = new IndexSchema(
+                new uni_string("by_id"), 0, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            // ~160 int entries fit in one leaf, so 300 rows split
+            // the root; the table persists the new root page into
+            // the catalog on the splitting insert.
+            let fetched = (run database.table(`users`))!;
+            for i32 i = 0; i < 300; i++ {
+                let row = integrationTestRow(i, "user");
+                let __row = (run fetched.insert(row))!;
+            };
+            database.close();
+
+            let reopened_pager = (run db.readDatabase(path))!;
+            let reopened = new Database($reopened_pager);
+            let reopened_users = (run reopened.table(`users`))!;
+
+            let key0 = db_value.Int(0);
+            let first_id = (run reopened_users.findByIndex(
+                by_id, key0))!;
+            let first = (run reopened_users.getById(first_id))!;
+            integrationTestAssertId(first, 0);
+            let key150 = db_value.Int(150);
+            let middle_id = (run reopened_users.findByIndex(
+                by_id, key150))!;
+            let middle = (run reopened_users.getById(middle_id))!;
+            integrationTestAssertId(middle, 150);
+            let key299 = db_value.Int(299);
+            let last_id = (run reopened_users.findByIndex(
+                by_id, key299))!;
+            let last = (run reopened_users.getById(last_id))!;
+            integrationTestAssertId(last, 299);
+            let key300 = db_value.Int(300);
+            test.assertTrue((run reopened_users.findByIndex(
+                by_id, key300)).isErr());
+            reopened.close();
+        });
+    });
+    return;
+};
