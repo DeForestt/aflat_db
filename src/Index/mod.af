@@ -19,19 +19,19 @@ unique class IndexEntry {
 
 unique class IndexSchema {
     uni_string name = $name;
-    int column = column;
+    i32 column = column;
     bool _unique = _unique;
 
-    fn init(uni_string &&name, int column, bool _unique) {
+    fn init(uni_string &&name, i32 column, bool _unique) {
       return my;
     };
 };
 
 unique class IndexMetadata {
   private IndexSchema schema = $schema;
-  long rootPage = rootPage;
+  i64 rootPage = rootPage;
 
-  fn init(IndexSchema &&schema, long rootPage) {
+  fn init(IndexSchema &&schema, i64 rootPage) {
     return my;
   };
 

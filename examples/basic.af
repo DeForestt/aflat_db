@@ -10,7 +10,7 @@ import DBValue from "../src/DBValue";
 import {Int, Text, Bool} from "../src/DBValue" under db_value;
 import Row from "../src/Row";
 
-async fn main() -> int {
+async fn main() -> i32 {
     const adr path = "example.db";
 
     let database = (await db.createDatabase(path))

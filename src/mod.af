@@ -20,7 +20,7 @@ unique class Database {
         return my;
     };
 
-    safe fn catalogPage() -> long {
+    safe fn catalogPage() -> i64 {
       return my.pager.catalogPage();
     };
 
@@ -48,7 +48,7 @@ unique class Database {
         let catalog = new Catalog($catalog_heap);
 
         immutable adr table_name = schema.name.cstr();
-        const int table_name_size = schema.name.len();
+        const i32 table_name_size = schema.name.len();
 
         let existing = await catalog.findTable(
             table_name,
@@ -61,7 +61,7 @@ unique class Database {
 
         // Allocate the first page of the new table heap.
         let raw = (await my.pager.allocatePage())!;
-        const long first_page = raw.id;
+        const i64 first_page = raw.id;
 
         // Format it as a slotted page.
         let page = slotted.create($raw)!;
@@ -92,7 +92,7 @@ unique class Database {
 
         return tab;
     };
-    fn close() -> int {
+    fn close() -> i32 {
         return my.pager.close();
     };
 };

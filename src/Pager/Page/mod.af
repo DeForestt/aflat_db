@@ -2,12 +2,12 @@
 
 
 unique class Page {
-  long id = id;
+  i64 id = id;
   mutable adr data = af_malloc(page_size);
   
-  fn init(long id, int page_size) -> Self {
+  fn init(i64 id, i32 page_size) -> Self {
     mutable adr cursor = my.data;
-    mutable int index = 0;
+    mutable i32 index = 0;
     while index < page_size {
       cursor =: '\0';
       cursor = cursor + 1;

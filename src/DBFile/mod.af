@@ -3,13 +3,13 @@ import uni_string from "uni_string";
 
 unique class DBHeader {
   // Serialized header size and defaults. Page zero is reserved for this data.
-  mutable long magic;
-  mutable int version = 1;
-  mutable int pageSize = 4096;
-  mutable long pageCount = 1;
+  mutable i64 magic;
+  mutable i32 version = 1;
+  mutable i32 pageSize = 4096;
+  mutable i64 pageCount = 1;
 
-  mutable long catalogPage = 1;
-  mutable long freeListPage = -1;
+  mutable i64 catalogPage = 1;
+  mutable i64 freeListPage = -1;
 
   fn init() {
     // Copy the seven-byte signature and its NUL terminator into the integer.
