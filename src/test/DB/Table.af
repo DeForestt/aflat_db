@@ -20,11 +20,11 @@ import Index, IndexSchema from "../../Index";
 fn tableTestBytesEqual(
     immutable adr actual,
     immutable adr expected,
-    int size
+    i32 size
 ) -> bool {
     mutable adr actual_cursor = actual;
     mutable adr expected_cursor = expected;
-    for int i = 0; i < size; i++ {
+    for i32 i = 0; i < size; i++ {
         if (actual_cursor as char) != (expected_cursor as char) {
             return false;
         };
@@ -36,7 +36,7 @@ fn tableTestBytesEqual(
 
 fn tableTestCreate(Pager pager) -> Table! {
     let raw = (run pager.allocatePage())!;
-    const long table_page_id = raw.id;
+    const i64 table_page_id = raw.id;
     let page = new SlottedPage($raw);
     page.initialize();
     let initialized = page.release();
@@ -57,7 +57,7 @@ fn tableTestCreate(Pager pager) -> Table! {
     return table;
 };
 
-fn tableTestRow(int id, immutable adr name, bool active) -> Row {
+fn tableTestRow(i32 id, immutable adr name, bool active) -> Row {
     let values = new vector::<DBValue>(3);
     values.push_back(db_value.Int(id));
     values.push_back(db_value.Text(new uni_string(name)));
@@ -71,7 +71,7 @@ export fn register() -> void {
             const adr path = "/tmp/aflat-db-table-test.db";
             let pager = (run db.createPager(path))!;
             let raw = (run pager.allocatePage())!;
-            const long table_page_id = raw.id;
+            const i64 table_page_id = raw.id;
             let page = new SlottedPage($raw);
             page.initialize();
             let initialized = page.release();

@@ -45,11 +45,11 @@ export async fn readDatabase(const adr path) -> Pager! {
  * Verify the complete on-disk shape of a newly-created database.
  */
 export async fn verifyDatabase(const adr path) -> bool! {
-    const int header_size = 40;
-    const int expected_file_size = 8192;
+    const i32 header_size = 40;
+    const i32 expected_file_size = 8192;
     let file = fs.openFile(path)!;
 
-    const long file_size = sys_lseek(file.file, #0, 2);
+    const i64 file_size = sys_lseek(file.file, #0, 2);
     file.rewind();
     if file_size != expected_file_size {
         file.close();
@@ -57,7 +57,7 @@ export async fn verifyDatabase(const adr path) -> bool! {
     };
 
     const adr bytes = af_malloc(expected_file_size);
-    const long bytes_read = await file.readBytesAtAsync(
+    const i64 bytes_read = await file.readBytesAtAsync(
         bytes, expected_file_size, #0);
     file.close();
     if bytes_read != expected_file_size {
@@ -65,12 +65,12 @@ export async fn verifyDatabase(const adr path) -> bool! {
         return new Error("Unable to read the complete database file");
     };
 
-    const long magic;
-    const int version;
-    const int page_size;
-    const long page_count;
-    const long catalog_page;
-    const long free_list_page;
+    const i64 magic;
+    const i32 version;
+    const i32 page_size;
+    const i64 page_count;
+    const i64 catalog_page;
+    const i64 free_list_page;
     af_memcpy(?magic,          bytes,      8);
     af_memcpy(?version,        bytes + 8,  4);
     af_memcpy(?page_size,      bytes + 12, 4);
@@ -90,7 +90,7 @@ export async fn verifyDatabase(const adr path) -> bool! {
     };
 
     // The unused part of page zero must be clean.
-    mutable int index = header_size;
+    mutable i32 index = header_size;
     mutable adr cursor = bytes + header_size;
     while index < 4096 {
         if (cursor as char) != '\0' {
@@ -102,9 +102,9 @@ export async fn verifyDatabase(const adr path) -> bool! {
     };
 
     // Page one is the initialized, empty catalog heap.
-    const long catalog_next_page;
-    const int catalog_slot_count;
-    const int catalog_free_end;
+    const i64 catalog_next_page;
+    const i32 catalog_slot_count;
+    const i32 catalog_free_end;
     af_memcpy(?catalog_next_page, bytes + 4096, 8);
     af_memcpy(?catalog_slot_count, bytes + 4104, 4);
     af_memcpy(?catalog_free_end, bytes + 4108, 4);

@@ -9,18 +9,22 @@ import IndexMetadata, IndexSchema from "../Index";
 
 export fn encodedSize(
     immutable TableCatalogEntry entry
-) -> int {
-    mutable int size = 0;
+) -> u32! {
+    mutable u32 size = 0;
 
     size = size + 4;                  // table name length
-    size = size + entry.name.len();   // table name
+    const i32 entry_name_len = entry.name.len();
+    const u32 entry_name_len_u32 = (entry_name_len as u32)!;
+    size = size + entry_name_len_u32;   // table name
     size = size + 8;                  // first page
     size = size + 4;                  // column count
 
     immutable let schema = entry.schema.view();
     foreach column in schema.columns {
         size = size + 4;                          // column name length
-        size = size + column.name.len();   // column name
+        const i32 column_name_len = column.name.len();
+        const u32 column_name_len_u32 = (column_name_len as u32)!;
+        size = size + column_name_len_u32;   // column name
         size = size + 4;                          // type tag
         size = size + 1;                          // nullable
     };
@@ -29,14 +33,16 @@ export fn encodedSize(
 
     foreach index in entry.indexes {
       immutable let index_schema = index.getSchema();
-      size = size + 4 + index_schema.name.len(); // index name
-      size = size + 4 + 1 + 8;          // column, unique, root page
+      const i32 index_name_len = index_schema.name.len();
+      const u32 index_name_len_u32 = (index_name_len as u32)!;
+      size = size + 4 + index_name_len_u32; // index name
+      size = size + 13;                 // column, unique, root page
     };
 
     return size;
 };
 
-export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> int! {
+export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> u32! {
   let start = cursor;
   let table_name_length = schema.name.len();
   
@@ -100,8 +106,9 @@ export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> int!
     cursor = cursor + 8;
   };
 
-  // added the 0 here to force it to be treated as a `number` which is valid as an int return.
-  return 0 + cursor - start;
+  // added the 0 here to force it to be treated as a `number`.
+  const usize written_count = 0 + cursor - start;
+  return (written_count as u32)!;
 };
 
 export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
@@ -112,7 +119,7 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
   mutable adr cursor = bytes;
   mutable u32 remaining = size;
 
-  int table_name_length = 0;
+  i32 table_name_length = 0;
   af_memcpy(?table_name_length, cursor, 4);
   cursor = cursor + 4;
   remaining = remaining - 4;
@@ -127,13 +134,14 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
   let table_name = new uni_string(table_name_bytes);
   af_free(table_name_bytes);
   cursor = cursor + table_name_length;
-  remaining = remaining - table_name_length;
+  const u32 table_name_len = (table_name_length as u32)!;
+  remaining = remaining - table_name_len;
 
   if remaining < 8 {
     return new Error("Truncated first page ID");
   };
 
-  long first_page = 0;
+  i64 first_page = 0;
   af_memcpy(?first_page, cursor, 8);
   cursor = cursor + 8;
   remaining = remaining - 8;
@@ -153,12 +161,12 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
   };
 
   let columns = new vector::<ColumnSchema>(column_count);
-  for int i = 0; i < column_count; i++ {
+  for i32 i = 0; i < column_count; i++ {
     if remaining < 4 {
       return new Error("Truncated column name length");
     };
 
-    int column_name_length = 0;
+    i32 column_name_length = 0;
     af_memcpy(?column_name_length, cursor, 4);
     cursor = cursor + 4;
     remaining = remaining - 4;
@@ -173,13 +181,14 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
     let column_name = new uni_string(column_name_bytes);
     af_free(column_name_bytes);
     cursor = cursor + column_name_length;
-    remaining = remaining - column_name_length;
+    const u32 column_name_len = (column_name_length as u32)!;
+    remaining = remaining - column_name_len;
 
     if remaining < 4 {
       return new Error("Truncated column type tag");
     };
 
-    int type_tag = 0;
+    i32 type_tag = 0;
     af_memcpy(?type_tag, cursor, 4);
     cursor = cursor + 4;
     remaining = remaining - 4;
@@ -205,7 +214,7 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
     if remaining < 4 {
       return new Error("Truncated index count");
     };
-    int index_count = 0;
+    i32 index_count = 0;
     af_memcpy(?index_count, cursor, 4);
     cursor = cursor + 4;
     remaining = remaining - 4;
@@ -213,11 +222,11 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
       return new Error("Invalid index count");
     };
 
-    for int i = 0; i < index_count; i++ {
+    for i32 i = 0; i < index_count; i++ {
       if remaining < 4 {
         return new Error("Truncated index name length");
       };
-      int name_length = 0;
+      i32 name_length = 0;
       af_memcpy(?name_length, cursor, 4);
       cursor = cursor + 4;
       remaining = remaining - 4;
@@ -231,15 +240,16 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
       let index_name = new uni_string(name_bytes);
       af_free(name_bytes);
       cursor = cursor + name_length;
-      remaining = remaining - name_length;
+      const u32 index_name_len = (name_length as u32)!;
+      remaining = remaining - index_name_len;
 
-      int column = 0;
+      i32 column = 0;
       af_memcpy(?column, cursor, 4);
       cursor = cursor + 4;
-      int unique_flag = 0;
+      i32 unique_flag = 0;
       af_memcpy(?unique_flag, cursor, 1);
       cursor = cursor + 1;
-      long root_page = 0;
+      i64 root_page = 0;
       af_memcpy(?root_page, cursor, 8);
       cursor = cursor + 8;
       remaining = remaining - 13;

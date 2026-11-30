@@ -28,8 +28,8 @@ unique class RowScan {
 
         // Preserve the locator before decoding the record so the returned row
         // does not depend on the temporary HeapRecord's lifetime.
-        const long page_id = heap_record.pageId;
-        const int slot_id = heap_record.slotId;
+        const i64 page_id = heap_record.pageId;
+        const u32 slot_id = heap_record.slotId;
 
         let schema = my.schema;
 

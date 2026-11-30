@@ -13,7 +13,7 @@ import IndexMetadata, IndexSchema from "../../Index";
 
 fn tableCatalogTestEntry(
     immutable adr name,
-    long first_page
+    i64 first_page
 ) -> TableCatalogEntry {
     let columns = new vector::<ColumnSchema>(0);
     let schema = new TableSchema(
@@ -29,7 +29,7 @@ export fn register() -> void {
             const adr path = "/tmp/aflat-db-table-catalog-reopen-test.db";
             let pager = (run db.createPager(path))!;
             let table_page = (run pager.allocatePage())!;
-            const long table_page_id = table_page.id;
+            const i64 table_page_id = table_page.id;
 
             let catalog_heap = new TableHeap(pager, #1);
             let catalog = new Catalog($catalog_heap);
@@ -58,8 +58,8 @@ export fn register() -> void {
             let pager = (run db.createPager(path))!;
             let teams_page = (run pager.allocatePage())!;
             let users_page = (run pager.allocatePage())!;
-            const long teams_page_id = teams_page.id;
-            const long users_page_id = users_page.id;
+            const i64 teams_page_id = teams_page.id;
+            const i64 users_page_id = users_page.id;
 
             let catalog_heap = new TableHeap(pager, #1);
             let catalog = new Catalog($catalog_heap);

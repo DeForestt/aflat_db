@@ -9,24 +9,24 @@ import {openFile} from "files" under fs;
 
 class AllocationIds {
     private adr values = af_malloc(50 * 8);
-    private mutable int length = 0;
+    private mutable i32 length = 0;
 
     fn init() -> Self {
         return my;
     };
 
-    fn push(long value) -> void {
+    fn push(i64 value) -> void {
         af_memcpy(my.values + (my.length * 8), ?value, 8);
         my.length = my.length + 1;
         return;
     };
 
-    fn count() -> int {
+    fn count() -> i32 {
         return my.length;
     };
 
-    fn get(const int index) -> long {
-        const long value;
+    fn get(const i32 index) -> i64 {
+        const i64 value;
         af_memcpy(?value, my.values + (index * 8), 8);
         return value;
     };
@@ -36,7 +36,7 @@ class AllocationIds {
     };
 };
 
-async fn allocateOnePage(Pager pager) -> long! {
+async fn allocateOnePage(Pager pager) -> i64! {
     let page = (await pager.allocatePage())!;
     return page.id;
 };
@@ -150,17 +150,17 @@ async fn stressAllocationsHaveUniqueIds() -> bool! {
     pager.close();
 
     mutable bool ids_unique = ids.count() == 50;
-    mutable long minimum = ids.get(0);
-    mutable long maximum = minimum;
-    mutable int outer = 0;
+    mutable i64 minimum = ids.get(0);
+    mutable i64 maximum = minimum;
+    mutable i32 outer = 0;
     while outer < ids.count() {
-        const long id = ids.get(outer);
+        const i64 id = ids.get(outer);
         if id < minimum { minimum = id; };
         if id > maximum { maximum = id; };
 
-        mutable int inner = outer + 1;
+        mutable i32 inner = outer + 1;
         while inner < ids.count() {
-            const long other_id = ids.get(inner);
+            const i64 other_id = ids.get(inner);
             if id == other_id { ids_unique = false; };
             inner = inner + 1;
         };
@@ -168,11 +168,11 @@ async fn stressAllocationsHaveUniqueIds() -> bool! {
     };
 
     let file = fs.openFile(path)!;
-    const long file_size = sys_lseek(file.file, #0, 2);
+    const i64 file_size = sys_lseek(file.file, #0, 2);
     const adr count_bytes = af_malloc(8);
-    const long count_read = await file.readBytesAtAsync(
+    const i64 count_read = await file.readBytesAtAsync(
         count_bytes, 8, #16);
-    const long persisted_page_count;
+    const i64 persisted_page_count;
     af_memcpy(?persisted_page_count, count_bytes, 8);
     af_free(count_bytes);
     file.close();

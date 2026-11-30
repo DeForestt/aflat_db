@@ -7,8 +7,8 @@ import {createPager, readDatabase} from "../../Storage" under db;
 import SlottedPage from "../../Pager/SlottedPage";
 import TableHeap from "../../TableHeap";
 
-fn tableHeapBytesEqual(immutable adr actual, immutable adr expected, int size) -> bool {
-    mutable int index = 0;
+fn tableHeapBytesEqual(immutable adr actual, immutable adr expected, u32 size) -> bool {
+    mutable i32 index = 0;
     mutable adr actual_cursor = actual;
     mutable adr expected_cursor = expected;
     while index < size {
@@ -43,7 +43,7 @@ export fn register() -> void {
             let persisted_page = new SlottedPage($persisted_raw);
             let persisted_record = persisted_page.read(0)!;
 
-            const long no_next_page = -1;
+            const i64 no_next_page = -1;
             test.assertEqual(no_next_page, persisted_page.nextPage());
             test.assertEqual(1, persisted_page.slotCount());
             test.assertEqual(5, persisted_record.size);
@@ -53,10 +53,11 @@ export fn register() -> void {
 
         test.it("compacts and retries before allocating another page", fn () {
             const adr path = "/tmp/aflat-db-table-heap-compact-retry-test.db";
-            const int large_size = 2000;
-            const adr bytes = af_malloc(large_size);
+            const u32 large_size = 2000;
+            const i32 large_buffer = (large_size as i32)!;
+            const adr bytes = af_malloc(large_buffer);
             mutable adr cursor = bytes;
-            mutable int index = 0;
+            mutable i32 index = 0;
             while index < large_size {
                 cursor =: 'A';
                 cursor = cursor + 1;
@@ -83,7 +84,7 @@ export fn register() -> void {
             let retained_id = (run heap.insert(bytes, large_size))!;
             test.assertTrue((run heap.remove(deleted_id))!);
 
-            const int replacement_size = 1000;
+            const u32 replacement_size = 1000;
             cursor = bytes;
             index = 0;
             while index < replacement_size {
@@ -119,7 +120,7 @@ export fn register() -> void {
             let verifier = (run db.readDatabase(path))!;
             let persisted_raw = (run verifier.readPage(#1))!;
             let persisted_page = new SlottedPage($persisted_raw);
-            const long no_next_page = -1;
+            const i64 no_next_page = -1;
             test.assertEqual(no_next_page, persisted_page.nextPage());
             test.assertEqual(2, persisted_page.slotCount());
             test.assertTrue((run verifier.readPage(#2)).isErr());
@@ -129,10 +130,11 @@ export fn register() -> void {
 
         test.it("allocates, links, and follows an overflow page", fn () {
             const adr path = "/tmp/aflat-db-table-heap-overflow-test.db";
-            const int full_record_size = 4096 - 16 - 8;
-            const adr full_record = af_malloc(full_record_size);
+            const u32 full_record_size = 4096 - 16 - 8;
+            const i32 full_record_buffer = (full_record_size as i32)!;
+            const adr full_record = af_malloc(full_record_buffer);
             mutable adr cursor = full_record;
-            mutable int index = 0;
+            mutable i32 index = 0;
             while index < full_record_size {
                 cursor =: 'F';
                 cursor = cursor + 1;
@@ -170,7 +172,7 @@ export fn register() -> void {
             let overflow_page = new SlottedPage($overflow_raw);
             let overflow_record = overflow_page.read(0)!;
             let followed_record = overflow_page.read(1)!;
-            const long no_next_page = -1;
+            const i64 no_next_page = -1;
 
             test.assertEqual(no_next_page, overflow_page.nextPage());
             test.assertEqual(2, overflow_page.slotCount());
@@ -183,10 +185,11 @@ export fn register() -> void {
 
         test.it("serializes concurrent inserts across heap handles", fn () {
             const adr path = "/tmp/aflat-db-table-heap-concurrent-test.db";
-            const int record_size = 1000;
-            const adr bytes = af_malloc(record_size);
+            const u32 record_size = 1000;
+            const i32 record_buffer = (record_size as i32)!;
+            const adr bytes = af_malloc(record_buffer);
             mutable adr cursor = bytes;
-            mutable int index = 0;
+            mutable i32 index = 0;
             while index < record_size {
                 cursor =: 'C';
                 cursor = cursor + 1;
@@ -233,7 +236,7 @@ export fn register() -> void {
             let first_page = new SlottedPage($first_raw);
             let second_raw = (run verifier.readPage(#2))!;
             let second_page = new SlottedPage($second_raw);
-            const long no_next_page = -1;
+            const i64 no_next_page = -1;
 
             test.assertEqual(#2, first_page.nextPage());
             test.assertEqual(4, first_page.slotCount());
@@ -241,7 +244,7 @@ export fn register() -> void {
             test.assertEqual(4, second_page.slotCount());
             test.assertTrue((run verifier.readPage(#3)).isErr());
 
-            for int slot_id = 0; slot_id < 4; slot_id++ {
+            for u32 slot_id = 0; slot_id < 4; slot_id++ {
                 let first_record = first_page.read(slot_id)!;
                 let second_record = second_page.read(slot_id)!;
                 test.assertEqual(record_size, first_record.size);
@@ -256,10 +259,11 @@ export fn register() -> void {
 
         test.it("reads records across heap pages by record ID", fn () {
             const adr path = "/tmp/aflat-db-table-heap-read-test.db";
-            const int full_record_size = 4096 - 16 - 8;
-            const adr full_record = af_malloc(full_record_size);
+            const u32 full_record_size = 4096 - 16 - 8;
+            const i32 full_record_buffer = (full_record_size as i32)!;
+            const adr full_record = af_malloc(full_record_buffer);
             mutable adr cursor = full_record;
-            mutable int index = 0;
+            mutable i32 index = 0;
             while index < full_record_size {
                 cursor =: 'F';
                 cursor = cursor + 1;

@@ -17,7 +17,7 @@ unique class Pager {
     return my;
   };
 
-  safe fn catalogPage() -> long {
+  safe fn catalogPage() -> i64 {
     return my.header.catalogPage;
   };
 
@@ -26,9 +26,9 @@ unique class Pager {
   };
 
   async fn readHeader() -> bool! {
-    const int header_size = 40;
+    const i32 header_size = 40;
     const adr bytes = af_malloc(header_size);
-    const long read = await my.file.readBytesAtAsync(
+    const i64 read = await my.file.readBytesAtAsync(
         bytes, header_size, #0);
 
     if read != header_size {
@@ -52,9 +52,9 @@ unique class Pager {
       return new Error("Invalid database header");
     };
 
-    const long expected_file_size =
+    const i64 expected_file_size =
         my.header.pageCount * my.header.pageSize;
-    const long file_size = sys_lseek(my.file.file, #0, 2);
+    const i64 file_size = sys_lseek(my.file.file, #0, 2);
     if file_size != expected_file_size {
       return new Error("Database size does not match its header");
     };
@@ -63,7 +63,7 @@ unique class Pager {
   };
 
   private async fn writeHeader() -> bool! {
-    const int header_size = 40;
+    const i32 header_size = 40;
     const adr bytes = af_malloc(header_size);
 
     af_memcpy(bytes,      ?my.header.magic,        8);
@@ -73,7 +73,7 @@ unique class Pager {
     af_memcpy(bytes + 24, ?my.header.catalogPage,  8);
     af_memcpy(bytes + 32, ?my.header.freeListPage, 8);
 
-    const long written =
+    const i64 written =
         await my.file.writeBytesAtAsync(bytes, header_size, #0);
 
     af_free(bytes);
@@ -119,7 +119,7 @@ unique class Pager {
     return page;
   };
 
-  async fn readPage(long id) -> Page! {
+  async fn readPage(i64 id) -> Page! {
     if ( id <=0 ) | (id >= my.header.pageCount)
       return new Error("Attempt to read invalid page");
     
@@ -140,7 +140,7 @@ unique class Pager {
   };
 
   async fn writePage(immutable Page page) -> bool! {
-    long offset = page.id * my.header.pageSize;
+    i64 offset = page.id * my.header.pageSize;
     let written = await my.file.writeBytesAtAsync(
         page.data, my.header.pageSize, offset);
     if written < 0
@@ -150,7 +150,7 @@ unique class Pager {
     return true;
   };
 
-  fn close() -> int {
+  fn close() -> i32 {
     return my.file.close();
   };
 

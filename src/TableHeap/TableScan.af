@@ -9,11 +9,11 @@ import Record, RecordId from "../Record";
 
 unique class TableScan {
   private loan TableHeap heap = heap;
-  private mutable long pageId = firstPage;
-  private mutable int slotId = 0;
+  private mutable i64 pageId = firstPage;
+  private mutable u32 slotId = 0;
   private mutable bool complete = false;
 
-  fn init(immutable TableHeap heap, long firstPage) -> Self {
+  fn init(immutable TableHeap heap, i64 firstPage) -> Self {
     return my;
   };
 
@@ -28,7 +28,7 @@ unique class TableScan {
         let page = slotted.open($raw).expect("should be open");
 
         while my.slotId < page.slotCount() {
-            const int current_slot = my.slotId;
+            const u32 current_slot = my.slotId;
             my.slotId = my.slotId + 1;
 
             let val = page.read(current_slot);
@@ -43,7 +43,7 @@ unique class TableScan {
             return opt.Some($heap_record);
         };
 
-        const long next_page = page.nextPage();
+        const i64 next_page = page.nextPage();
 
         if next_page < 0 {
             my.complete = true;

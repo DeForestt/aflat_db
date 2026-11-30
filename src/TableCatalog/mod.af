@@ -10,11 +10,11 @@ import IndexMetadata from "../Index";
 
 unique class TableCatalogEntry {
   uni_string name = $name;
-  long firstPage = firstPage;
+  i64 firstPage = firstPage;
   owned::<TableSchema> schema = box.own($schema);
   vector::<IndexMetadata> indexes = $indexes;
 
-  fn init(uni_string &&name, long firstPage, TableSchema &&schema, vector::<IndexMetadata> &&indexes) {
+  fn init(uni_string &&name, i64 firstPage, TableSchema &&schema, vector::<IndexMetadata> &&indexes) {
     return my;
   };
 
@@ -27,7 +27,7 @@ unique class TableCatalogEntry {
 private fn tableNameMatches(
     immutable uni_string stored_name,
     immutable adr requested_name,
-    int requested_name_size
+    i32 requested_name_size
 ) -> bool {
     if stored_name.len() != requested_name_size {
         return false;
@@ -37,7 +37,7 @@ private fn tableNameMatches(
     mutable adr stored_cursor = stored_name_bytes;
     mutable adr requested_cursor = requested_name;
 
-    for int i = 0; i < requested_name_size; i++ {
+    for i32 i = 0; i < requested_name_size; i++ {
         if (stored_cursor as char) != (requested_cursor as char) {
             return false;
         };
@@ -57,8 +57,9 @@ unique class Catalog {
     };
 
     async fn addTable(TableCatalogEntry entry) -> bool! {
-      let size = codec.encodedSize(entry);
-      let bytes = af_malloc(size);
+      const u32 size = codec.encodedSize(entry)!;
+      const i32 size_bytes = (size as i32)!;
+      let bytes = af_malloc(size_bytes);
       let written = codec.encode(entry, bytes)!;
 
       if written != size {
@@ -72,7 +73,7 @@ unique class Catalog {
       return true;
     };
 
-    async fn findTable(immutable adr name, int name_size) -> TableCatalogEntry! { 
+    async fn findTable(immutable adr name, i32 name_size) -> TableCatalogEntry! { 
 
     let scan = my.heap.scan();
 
@@ -95,7 +96,7 @@ unique class Catalog {
     };
 };
 
-    fn close() -> int {
+    fn close() -> i32 {
         return my.heap.close();
     };
 };
