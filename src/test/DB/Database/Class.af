@@ -26,7 +26,7 @@ fn databaseTestSchema(immutable adr name) -> TableSchema {
     return new TableSchema(new uni_string(name), $columns, new vector::<IndexSchema>());
 };
 
-fn databaseTestRow(int id, immutable adr name, bool active) -> Row {
+fn databaseTestRow(i32 id, immutable adr name, bool active) -> Row {
     let values = new vector::<DBValue>(3);
     values.push_back(db_value.Int(id));
     values.push_back(db_value.Text(new uni_string(name)));
@@ -37,11 +37,11 @@ fn databaseTestRow(int id, immutable adr name, bool active) -> Row {
 fn databaseTestBytesEqual(
     immutable adr actual,
     immutable adr expected,
-    int size
+    i32 size
 ) -> bool {
     mutable adr actual_cursor = actual;
     mutable adr expected_cursor = expected;
-    for int i = 0; i < size; i++ {
+    for i32 i = 0; i < size; i++ {
         if (actual_cursor as char) != (expected_cursor as char) {
             return false;
         };
@@ -102,8 +102,8 @@ export fn register() -> void {
             let users = (run database.createTable($schema))!;
             let row = databaseTestRow(42, "James", true);
             let inserted = (run users.insert(row))!;
-            const long page_id = inserted.pageId;
-            const int slot_id = inserted.slotId;
+            const i64 page_id = inserted.pageId;
+            const u32 slot_id = inserted.slotId;
             database.close();
 
             let reopened_pager = (run db.readDatabase(path))!;

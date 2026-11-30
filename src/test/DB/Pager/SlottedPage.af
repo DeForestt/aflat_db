@@ -6,8 +6,8 @@ import {describe, it, assertEqual, assertTrue} from "ATest" under test;
 import {createPager, readDatabase} from "../../../Storage" under db;
 import SlottedPage from "../../../Pager/SlottedPage";
 
-fn slottedPageBytesEqual(immutable adr actual, immutable adr expected, int size) -> bool {
-    mutable int index = 0;
+fn slottedPageBytesEqual(immutable adr actual, immutable adr expected, i32 size) -> bool {
+    mutable i32 index = 0;
     mutable adr actual_cursor = actual;
     mutable adr expected_cursor = expected;
     while index < size {
@@ -30,8 +30,8 @@ export fn register() -> void {
 
             page.initialize();
 
-            const int first_slot = page.insert("hello", 5)!;
-            const int second_slot = page.insert("database", 8)!;
+            const u32 first_slot = page.insert("hello", 5)!;
+            const u32 second_slot = page.insert("database", 8)!;
 
             test.assertEqual(0, first_slot);
             test.assertEqual(1, second_slot);
@@ -82,8 +82,8 @@ export fn register() -> void {
             let page = new SlottedPage($raw);
 
             page.initialize();
-            const int updated_slot = page.insert("original", 8)!;
-            const int retained_slot = page.insert("neighbor", 8)!;
+            const u32 updated_slot = page.insert("original", 8)!;
+            const u32 retained_slot = page.insert("neighbor", 8)!;
 
             test.assertTrue(page.update(updated_slot, "tiny", 4)!);
             let smaller = page.read(updated_slot)!;
@@ -123,9 +123,9 @@ export fn register() -> void {
             let page = new SlottedPage($raw);
 
             page.initialize();
-            const int slot = page.insert("record", 6)!;
+            const u32 slot = page.insert("record", 6)!;
 
-            test.assertTrue(page.update(-1, "value", 5).isErr());
+            test.assertTrue(page.update(4294967295, "value", 5).isErr());
             test.assertTrue(page.update(slot, "", 0).isErr());
             let __removed = page.remove(slot)!;
             test.assertTrue(page.update(slot, "value", 5).isErr());
@@ -139,10 +139,10 @@ export fn register() -> void {
             let page = new SlottedPage($raw);
 
             page.initialize();
-            const int first_slot = page.insert("hello", 5)!;
-            const int second_slot = page.insert("database", 8)!;
+            const u32 first_slot = page.insert("hello", 5)!;
+            const u32 second_slot = page.insert("database", 8)!;
             let __removed = page.remove(first_slot)!;
-            const int reused_slot = page.insert("again", 5)!;
+            const u32 reused_slot = page.insert("again", 5)!;
 
             test.assertEqual(0, first_slot);
             test.assertEqual(1, second_slot);
@@ -165,7 +165,7 @@ export fn register() -> void {
             let page = new SlottedPage($raw);
 
             page.initialize();
-            const long no_next_page = -1;
+            const i64 no_next_page = -1;
             test.assertEqual(no_next_page, page.nextPage());
             page.setNextPage(#42);
             test.assertEqual(#42, page.nextPage());
@@ -192,13 +192,13 @@ export fn register() -> void {
 
             page.initialize();
             page.setNextPage(#42);
-            const int first_slot = page.insert("alpha", 5)!;
-            const int deleted_slot = page.insert("remove-me", 9)!;
-            const int last_slot = page.insert("omega", 5)!;
-            const int free_space_before = page.freeSpace();
+            const u32 first_slot = page.insert("alpha", 5)!;
+            const u32 deleted_slot = page.insert("remove-me", 9)!;
+            const u32 last_slot = page.insert("omega", 5)!;
+            const u32 free_space_before = page.freeSpace();
             let __removed = page.remove(deleted_slot)!;
 
-            const int reclaimed = page.compact()!;
+            const i32 reclaimed = page.compact()!;
 
             test.assertEqual(9, reclaimed);
             test.assertEqual(free_space_before + 9, page.freeSpace());
@@ -213,7 +213,7 @@ export fn register() -> void {
             test.assertEqual(5, last.size);
             test.assertTrue(slottedPageBytesEqual(last.data, "omega", 5));
 
-            const int reused_slot = page.insert("new", 3)!;
+            const u32 reused_slot = page.insert("new", 3)!;
             test.assertEqual(deleted_slot, reused_slot);
             test.assertEqual(3, page.slotCount());
 

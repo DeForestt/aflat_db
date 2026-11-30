@@ -11,7 +11,7 @@ import {register} from "./DB/TableCatalog" under table_catalog_tests;
 import {register} from "./DB/Row/RowCodec" under row_codec_tests;
 import {register} from "./DB/TableCatalog/EntryCodec" under catalog_codec_tests;
 
-fn main() -> int {
+fn main() -> i32 {
     database_tests.register();
     database_class_tests.register();
     slotted_page_tests.register();
