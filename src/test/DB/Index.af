@@ -1,0 +1,166 @@
+.needs <std>
+.needs <test>
+.needs <asm.gs>
+
+import {describe, it, assertEqual, assertTrue} from "ATest" under test;
+import {createPager} from "../../Storage" under db;
+import Pager from "../../Pager";
+import Index, IndexSchema from "../../Index";
+import {createIndexTree} from "../../Index" under index_tree;
+import DBValue from "../../DBValue";
+import {Int, Text} from "../../DBValue" under db_value;
+import RecordId from "../../Record";
+import uni_string from "uni_string";
+
+async fn indexTestCreate(Pager pager, bool unique) -> Index! {
+    let schema = new IndexSchema(
+        new uni_string("by_key"), 0, unique);
+    return await index_tree.createIndexTree(pager, $schema);
+};
+
+export fn register() -> void {
+    test.describe("Index", fn () {
+        test.it("inserts and finds int keys", fn () {
+            let pager = (run db.createPager(
+                "/tmp/aflat-db-index-basic-test.db"))!;
+            let index = (run indexTestCreate(pager, false))!;
+
+            test.assertTrue((run index.insert(
+                db_value.Int(5), new RecordId(100, 0)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(3), new RecordId(100, 1)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(9), new RecordId(100, 2)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(1), new RecordId(100, 3)))!);
+
+            let key5 = db_value.Int(5);
+            let five = (run index.find(key5))!;
+            test.assertEqual(#100, five.pageId);
+            test.assertEqual(0, five.slotId);
+            let key9 = db_value.Int(9);
+            let nine = (run index.find(key9))!;
+            test.assertEqual(2, nine.slotId);
+            let key1 = db_value.Int(1);
+            let one = (run index.find(key1))!;
+            test.assertEqual(3, one.slotId);
+
+            let key4 = db_value.Int(4);
+            test.assertTrue((run index.find(key4)).isErr());
+            let key0 = db_value.Int(0);
+            test.assertTrue((run index.find(key0)).isErr());
+            pager.close();
+        });
+
+        test.it("returns the first match among duplicate keys", fn () {
+            let pager = (run db.createPager(
+                "/tmp/aflat-db-index-duplicates-test.db"))!;
+            let index = (run indexTestCreate(pager, false))!;
+
+            // Inserted out of RecordId order on purpose: entries
+            // sort by (key, RecordId), so find must walk them in
+            // RecordId order regardless of insertion order.
+            test.assertTrue((run index.insert(
+                db_value.Int(7), new RecordId(100, 2)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(7), new RecordId(100, 0)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(7), new RecordId(100, 1)))!);
+
+            let key = db_value.Int(7);
+            let first = (run index.find(key))!;
+            test.assertEqual(0, first.slotId);
+
+            let id0 = new RecordId(100, 0);
+            test.assertTrue((run index.remove(key, id0))!);
+            let second = (run index.find(key))!;
+            test.assertEqual(1, second.slotId);
+
+            let id1 = new RecordId(100, 1);
+            test.assertTrue((run index.remove(key, id1))!);
+            let third = (run index.find(key))!;
+            test.assertEqual(2, third.slotId);
+
+            let id2 = new RecordId(100, 2);
+            test.assertTrue((run index.remove(key, id2))!);
+            test.assertTrue((run index.find(key)).isErr());
+            test.assertTrue((run index.remove(key, id2)).isErr());
+            pager.close();
+        });
+
+        test.it("rejects duplicate keys in a unique index", fn () {
+            let pager = (run db.createPager(
+                "/tmp/aflat-db-index-unique-test.db"))!;
+            let index = (run indexTestCreate(pager, true))!;
+
+            test.assertTrue((run index.insert(
+                db_value.Int(3), new RecordId(100, 0)))!);
+            test.assertTrue((run index.insert(
+                db_value.Int(3), new RecordId(100, 1))).isErr());
+
+            let key3 = db_value.Int(3);
+            let found = (run index.find(key3))!;
+            test.assertEqual(0, found.slotId);
+
+            test.assertTrue((run index.insert(
+                db_value.Int(4), new RecordId(100, 1)))!);
+            pager.close();
+        });
+
+        test.it("inserts and finds text keys", fn () {
+            let pager = (run db.createPager(
+                "/tmp/aflat-db-index-text-test.db"))!;
+            let index = (run indexTestCreate(pager, false))!;
+
+            test.assertTrue((run index.insert(
+                db_value.Text(new uni_string("banana")),
+                new RecordId(100, 0)))!);
+            test.assertTrue((run index.insert(
+                db_value.Text(new uni_string("apple")),
+                new RecordId(100, 1)))!);
+            test.assertTrue((run index.insert(
+                db_value.Text(new uni_string("cherry")),
+                new RecordId(100, 2)))!);
+
+            let apple_key = db_value.Text(new uni_string("apple"));
+            let apple = (run index.find(apple_key))!;
+            test.assertEqual(1, apple.slotId);
+            let cherry_key = db_value.Text(new uni_string("cherry"));
+            let cherry = (run index.find(cherry_key))!;
+            test.assertEqual(2, cherry.slotId);
+            let missing_key = db_value.Text(
+                new uni_string("missing"));
+            test.assertTrue((run index.find(missing_key)).isErr());
+            pager.close();
+        });
+
+        test.it("splits leaves and grows a new root", fn () {
+            let pager = (run db.createPager(
+                "/tmp/aflat-db-index-split-test.db"))!;
+            let index = (run indexTestCreate(pager, false))!;
+            const i64 first_root = index.rootPage();
+
+            // A leaf holds ~160 int entries, so 500 sequential
+            // keys force several leaf splits and one root split.
+            for i32 i = 0; i < 500; i++ {
+                test.assertTrue((run index.insert(
+                    db_value.Int(i),
+                    new RecordId(#5000 + i, 0)))!);
+            };
+
+            test.assertTrue(index.rootPage() != first_root);
+
+            for i32 i = 0; i < 500; i++ {
+                let key = db_value.Int(i);
+                let found = (run index.find(key))!;
+                const i64 expected_page = #5000 + i;
+                test.assertEqual(expected_page, found.pageId);
+                test.assertEqual(0, found.slotId);
+            };
+            let key500 = db_value.Int(500);
+            test.assertTrue((run index.find(key500)).isErr());
+            pager.close();
+        });
+    });
+    return;
+};

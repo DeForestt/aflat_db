@@ -1,5 +1,6 @@
 .needs <std>
 import DBValue from "../DBValue";
+import {Null} from "../DBValue" under db_value;
 import RecordId from "../Record";
 import owned from "Memory";
 import {own} from "Memory" under box;
@@ -7,6 +8,11 @@ import uni_string from "uni_string";
 import Pager from "../Pager";
 import Error from "Utils/Error";
 import {reject, resultWrapper} from "Utils/result" under result;
+import vector from "Collections/Vector";
+import LockGuard from "concurrency";
+import IndexNode, NodeEntry from "./Node.af";
+import {createNode, openNode, entriesFit, entryBytes, keySize,
+        comparePair, lowerBound, upperBound} from "./Node.af" under node;
 
 unique class IndexEntry {
   owned::<DBValue> key = box.own($key);
@@ -25,11 +31,15 @@ unique class IndexSchema {
     fn init(uni_string &&name, i32 column, bool _unique) {
       return my;
     };
+
+    fn clone() -> IndexSchema {
+      return new IndexSchema(my.name.clone(), my.column, my._unique);
+    };
 };
 
 unique class IndexMetadata {
   private IndexSchema schema = $schema;
-  i64 rootPage = rootPage;
+  mutable i64 rootPage = rootPage;
 
   fn init(IndexSchema &&schema, i64 rootPage) {
     return my;
@@ -38,11 +48,66 @@ unique class IndexMetadata {
   fn getSchema() -> loan IndexSchema {
     return my.schema;
   };
+
+  fn setRootPage(i64 page) {
+    my.rootPage = page;
+  };
+
+  fn clone() -> IndexMetadata {
+    return new IndexMetadata(my.schema.clone(), my.rootPage);
+  };
 };
 
+// The internal pages visited on the way down a search, root first,
+// plus the leaf the search landed on. Insert unwinds splits through
+// the page stack.
+unique class SearchPath {
+  vector::<i64> pages = $pages;
+  i64 leaf = leaf;
+
+  fn init(vector::<i64> &&pages, i64 leaf) -> Self {
+    return my;
+  };
+
+  fn pageCount() -> usize {
+    return my.pages.count();
+  };
+
+  fn popPage() -> i64 {
+    let page = my.pages.pop_back();
+    if page.isNone() return -1;
+    return page.expect("search path page");
+  };
+};
+
+// The outcome of writing one node: either the entries fit, or the
+// node split and the parent needs a new separator entry pointing at
+// newPage. The separator is the smallest (key, RecordId) pair of the
+// new right node.
+unique class Split {
+  bool split = split;
+  DBValue sepKey = $sepKey;
+  i64 sepIdPage = sepIdPage;
+  u32 sepIdSlot = sepIdSlot;
+  i64 newPage = newPage;
+
+  fn init(bool split, DBValue &&sepKey, i64 sepIdPage, u32 sepIdSlot,
+          i64 newPage) -> Self {
+    return my;
+  };
+};
+
+// A B-tree over Pager pages; see Node.af for the node page layout.
+// Entries sort by (key, RecordId) pairs, so duplicate keys are
+// separate entries and find returns the first (smallest RecordId)
+// match. Root splits update the in-memory metadata and set a flag
+// Table polls with takeRootPageChange to persist the new root page
+// through the catalog; a standalone Index does not persist root
+// changes on its own.
 unique class Index {
     private loan Pager pager = pager;
     private IndexMetadata metadata = $metadata;
+    private mutable bool root_changed = false;
 
     fn init(Pager pager, IndexMetadata &&metadata) -> Self {
       return my;
@@ -52,15 +117,356 @@ unique class Index {
       return my.metadata.getSchema();
     }
 
+    fn rootPage() -> i64 {
+      return my.metadata.rootPage;
+    };
+
+    // Returns the new root page if it changed since the last call,
+    // or -1 when it has not.
+    fn takeRootPageChange() -> i64 {
+      if !my.root_changed return -1;
+      my.root_changed = false;
+      return my.metadata.rootPage;
+    };
+
+    private async fn loadNode(i64 page_id) -> IndexNode! {
+      let raw = (await my.pager.readPage(page_id))!;
+      return node.openNode($raw);
+    };
+
+    private async fn loadEntriesAt(
+        i64 page_id
+    ) -> vector::<NodeEntry>! {
+      let nd = (await my.loadNode(page_id))!;
+      return nd.loadEntries();
+    };
+
+    private async fn descend(
+        immutable DBValue key, i64 id_page, u32 id_slot
+    ) -> SearchPath! {
+      let pages = new vector::<i64>();
+      mutable i64 page_id = my.metadata.rootPage;
+      while true {
+        let nd = (await my.loadNode(page_id))!;
+        if nd.isLeaf() {
+          return new SearchPath($pages, page_id);
+        };
+        pages.push_back(page_id);
+        let entries = nd.loadEntries()!;
+        const usize pos =
+            node.upperBound(entries, key, id_page, id_slot)!;
+        mutable i64 child = nd.leftmostChild();
+        if pos > 0 {
+          let entry =
+              entries.get(pos - 1).toResult("index entry")!;
+          child = entry.child;
+        };
+        page_id = child;
+      };
+    };
+
+    private fn rangeBytes(
+        immutable vector::<NodeEntry> entries,
+        usize from, usize to, bool leaf
+    ) -> u32! {
+      mutable u32 total = 0;
+      for usize i = from; i < to; i++ {
+        let entry = entries.get(i).toResult("index entry")!;
+        const u32 bytes = node.entryBytes(entry, leaf)!;
+        total = total + bytes + 8;
+      };
+      return total;
+    };
+
+    // Writes entries into the node at page_id, splitting the node if
+    // they no longer fit. On a split the left half stays in page_id,
+    // the right half moves to a freshly allocated page, and the
+    // returned Split carries the separator the parent must gain.
+    private async fn writeOrSplit(
+        i64 page_id, immutable vector::<NodeEntry> entries
+    ) -> Split! {
+      let nd = (await my.loadNode(page_id))!;
+      const bool leaf = nd.isLeaf();
+      const bool fits = node.entriesFit(entries, leaf)!;
+      if fits {
+        let __stored = nd.storeEntries(entries)!;
+        let out = nd.release();
+        let __written = (await my.pager.writePage(out))!;
+        return new Split(false, db_value.Null(), 0, 0, -1);
+      } else {
+        return await my.splitNode($nd, entries, leaf);
+      };
+    };
+
+    // Splits the already-loaded node nd: the left half of entries
+    // stays in nd's page, the right half moves to a freshly allocated
+    // page, and the returned Split carries the separator the parent
+    // must gain. For an internal node the middle entry is promoted:
+    // it leaves both halves, its pair becomes the separator, and its
+    // child becomes the right half's leftmost child.
+    private async fn splitNode(
+        IndexNode &&nd, immutable vector::<NodeEntry> entries,
+        bool leaf
+    ) -> Split! {
+      const usize count = entries.count();
+      const usize mid = count / 2;
+      const i64 old_sibling = nd.rightSibling();
+
+      // The separator is the middle entry's pair either way: for a
+      // leaf it is the first pair of the right half; for an internal
+      // node the middle entry is promoted out of both halves, its
+      // pair becomes the separator, and its child becomes the right
+      // half's leftmost child.
+      let mid_entry = entries.get(mid).toResult("index entry")!;
+      let sep_key = mid_entry.key.clone();
+      const i64 sep_page = mid_entry.idPage;
+      const u32 sep_slot = mid_entry.idSlot;
+      const i64 promoted_child = mid_entry.child;
+
+      let left_entries = new vector::<NodeEntry>();
+      for usize i = 0; i < mid; i++ {
+        let entry = entries.get(i).toResult("index entry")!;
+        left_entries.push_back(entry.clone());
+      };
+
+      mutable usize right_start = mid;
+      if !leaf {
+        right_start = mid + 1;
+      };
+      let right_entries = new vector::<NodeEntry>();
+      for usize i = right_start; i < count; i++ {
+        let entry = entries.get(i).toResult("index entry")!;
+        right_entries.push_back(entry.clone());
+      };
+
+      let raw = (await my.pager.allocatePage())!;
+      const i64 new_page = raw.id;
+      let right_node = new IndexNode($raw);
+      right_node.initialize(leaf);
+      if leaf {
+        right_node.setRightSibling(old_sibling);
+        nd.setRightSibling(new_page);
+      } else {
+        right_node.setLeftmostChild(promoted_child);
+      };
+
+      let __left_stored = nd.storeEntries(left_entries)!;
+      let __right_stored = right_node.storeEntries(right_entries)!;
+
+      let left_out = nd.release();
+      let __left_written = (await my.pager.writePage(left_out))!;
+      let right_out = right_node.release();
+      let __right_written =
+          (await my.pager.writePage(right_out))!;
+
+      return new Split(true, $sep_key, sep_page, sep_slot, new_page);
+    };
+
+    private async fn findUnlocked(
+        immutable DBValue key
+    ) -> RecordId! {
+      let descent = (await my.descend(key, 0, 0))!;
+      mutable i64 page_id = descent.leaf;
+      while true {
+        let nd = (await my.loadNode(page_id))!;
+        let entries = nd.loadEntries()!;
+        const i64 next = nd.rightSibling();
+        const usize start = node.lowerBound(entries, key, 0, 0)!;
+        const usize count = entries.count();
+        for usize i = start; i < count; i++ {
+          let entry = entries.get(i).toResult("index entry")!;
+          const i32 cmp = entry.key.compare(key)!;
+          if cmp == 0 {
+            return new RecordId(entry.idPage, entry.idSlot);
+          };
+          if cmp > 0 {
+            return new Error("Key not found in index");
+          };
+        };
+        if next < 0 {
+          return new Error("Key not found in index");
+        };
+        page_id = next;
+      };
+    };
+
+    private async fn insertUnlocked(
+        DBValue &&key, RecordId &&id
+    ) -> bool! {
+      const bool unique = my.metadata.getSchema()._unique;
+      if unique {
+        let existing = await my.findUnlocked(key);
+        if existing.isOk() {
+          return new Error("Duplicate key for unique index");
+        };
+      };
+
+      const i64 id_page = id.pageId;
+      const u32 id_slot = id.slotId;
+
+      // A key must also fit as an internal separator: key bytes plus
+      // the 20-byte internal payload and one 8-byte slot, under the
+      // 4064 bytes a node has for entries and slots.
+      const u32 key_bytes = node.keySize(key)!;
+      if key_bytes + 28 > 4064 {
+        return new Error("Index key is too large for a page");
+      };
+
+      let descent = (await my.descend(key, id_page, id_slot))!;
+      mutable i64 current_page = descent.leaf;
+      let entries = (await my.loadEntriesAt(current_page))!;
+
+      const usize pos =
+          node.lowerBound(entries, key, id_page, id_slot)!;
+      const usize leaf_count = entries.count();
+      if pos < leaf_count {
+        let existing = entries.get(pos).toResult("index entry")!;
+        if existing.idPage == id_page & existing.idSlot == id_slot {
+          const i32 cmp = existing.key.compare(key)!;
+          if cmp == 0 {
+            return new Error("Index entry already exists");
+          };
+        };
+      };
+
+      let new_entry = new NodeEntry($key, id_page, id_slot, -1);
+      let inserted = entries.insert(pos, $new_entry);
+      if inserted.isErr() {
+        return new Error("Failed to insert index entry");
+      };
+
+      mutable let level_entries = entries;
+      mutable let split =
+          new Split(false, db_value.Null(), 0, 0, -1);
+      mutable vector::<NodeEntry> parent_entries =
+          new vector::<NodeEntry>();
+      while true {
+        split = (await my.writeOrSplit(current_page, level_entries))!;
+        if !split.split {
+          return true;
+        } else if descent.pageCount() == 0 {
+          // The root split: grow the tree one level.
+          return await my.growRoot(current_page, split);
+        } else {
+          const i64 parent_page = descent.popPage();
+          parent_entries =
+              (await my.loadEntriesAt(parent_page))!;
+          const usize parent_pos = node.lowerBound(
+              parent_entries, split.sepKey, split.sepIdPage,
+              split.sepIdSlot)!;
+          let sep_entry = new NodeEntry(
+              split.sepKey.clone(), split.sepIdPage, split.sepIdSlot,
+              split.newPage);
+          let parent_inserted =
+              parent_entries.insert(parent_pos, $sep_entry);
+          if parent_inserted.isErr() {
+            return new Error(
+                "Failed to insert separator into parent index node");
+          };
+          current_page = parent_page;
+          level_entries = parent_entries;
+        };
+      };
+    };
+
+    // Grows the tree one level after the root split: allocates a
+    // fresh root whose leftmost child is the old root and whose only
+    // entry is the split's separator pointing at the new right page.
+    // The caller (Table, via takeRootPageChange) persists the new
+    // root page id into the catalog.
+    private async fn growRoot(
+        i64 old_root, immutable Split split
+    ) -> bool! {
+      let root_raw = (await my.pager.allocatePage())!;
+      const i64 root_id = root_raw.id;
+      let root_node = new IndexNode($root_raw);
+      root_node.initialize(false);
+      root_node.setLeftmostChild(old_root);
+      let root_entries = new vector::<NodeEntry>();
+      let sep_entry = new NodeEntry(
+          split.sepKey.clone(), split.sepIdPage, split.sepIdSlot,
+          split.newPage);
+      root_entries.push_back($sep_entry);
+      let __stored = root_node.storeEntries(root_entries)!;
+      let root_out = root_node.release();
+      let __ = (await my.pager.writePage(root_out))!;
+      my.metadata.setRootPage(root_id);
+      my.root_changed = true;
+      return true;
+    };
+
+    private async fn removeUnlocked(
+        immutable DBValue key, immutable RecordId id
+    ) -> bool! {
+      let descent =
+          (await my.descend(key, id.pageId, id.slotId))!;
+      let nd = (await my.loadNode(descent.leaf))!;
+      let entries = nd.loadEntries()!;
+      const usize count = entries.count();
+      const usize pos =
+          node.lowerBound(entries, key, id.pageId, id.slotId)!;
+      if pos >= count {
+        return new Error("Index entry not found");
+      };
+      let entry = entries.get(pos).toResult("index entry")!;
+      if entry.idPage != id.pageId | entry.idSlot != id.slotId {
+        return new Error("Index entry not found");
+      };
+      const i32 cmp = entry.key.compare(key)!;
+      if cmp != 0 {
+        return new Error("Index entry not found");
+      };
+
+      // v1 never merges or unlinks: the leaf keeps its place in the
+      // tree with the pair removed, and the slotted layout reclaims
+      // the space on the next store.
+      let kept = new vector::<NodeEntry>();
+      for usize i = 0; i < count; i++ {
+        if i != pos {
+          let existing =
+              entries.get(i).toResult("index entry")!;
+          kept.push_back(existing.clone());
+        };
+      };
+      let __stored = nd.storeEntries(kept)!;
+      let out = nd.release();
+      let __written = (await my.pager.writePage(out))!;
+      return true;
+    };
+
     async fn insert(DBValue &&key, RecordId &&id) -> bool! {
-      return new Error("Index insertion is not implemented");
+      const LockGuard __guard =
+          await my.pager.operationGuard();
+      return await my.insertUnlocked($key, $id);
     };
 
     async fn find(immutable DBValue key) -> RecordId! {
-      return new Error("Index lookup is not implemented");
+      const LockGuard __guard =
+          await my.pager.operationGuard();
+      return await my.findUnlocked(key);
     };
 
-    async fn remove(immutable DBValue key, immutable RecordId id) -> bool! {
-      return new Error("Index removal is not implemented");
+    async fn remove(
+        immutable DBValue key, immutable RecordId id
+    ) -> bool! {
+      const LockGuard __guard =
+          await my.pager.operationGuard();
+      return await my.removeUnlocked(key, id);
     };
+};
+
+// Allocates a fresh root page holding an empty leaf and returns an
+// Index rooted there. The caller persists the new index's root page
+// into the catalog (Catalog.addIndex) and, after any later root
+// splits, the changed root page (see Index.takeRootPageChange).
+export async fn createIndexTree(
+    Pager pager, IndexSchema &&schema
+) -> Index! {
+  let raw = (await pager.allocatePage())!;
+  const i64 root_page = raw.id;
+  let root_node = node.createNode($raw, true);
+  let root_out = root_node.release();
+  let __written = (await pager.writePage(root_out))!;
+  let metadata = new IndexMetadata($schema, root_page);
+  return new Index(pager, $metadata);
 };
