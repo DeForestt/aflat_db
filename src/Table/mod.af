@@ -7,13 +7,42 @@ import RowScan from "../Row/RowScan";
 import {encode, decode} from "../Row/Codec" under row_codec;
 import vector from "Collections/Vector";
 import Index from "../Index";
+import Pager from "../Pager";
+import Catalog from "../TableCatalog";
+import DBValue from "../DBValue";
+import Error from "Utils/Error";
+import uni_string from "uni_string";
+
+private fn indexNameMatches(
+    immutable uni_string stored_name,
+    immutable uni_string requested_name
+) -> bool {
+    if stored_name.len() != requested_name.len() {
+        return false;
+    };
+
+    mutable adr stored_cursor = stored_name.cstr();
+    mutable adr requested_cursor = requested_name.cstr();
+
+    for i32 i = 0; i < requested_name.len(); i++ {
+        if (stored_cursor as char) != (requested_cursor as char) {
+            return false;
+        };
+        stored_cursor = stored_cursor + 1;
+        requested_cursor = requested_cursor + 1;
+    };
+
+    return true;
+};
 
 unique class Table {
     private TableHeap heap = $heap;
     private TableSchema schema = $schema;
     private vector::<Index> indexes = $indexes;
+    private loan Pager pager = pager;
+    private i64 catalog_page = catalogPage;
 
-    fn init(TableHeap &&heap, TableSchema &&schema, vector::<Index> &&indexes) -> Self {
+    fn init(TableHeap &&heap, TableSchema &&schema, vector::<Index> &&indexes, Pager pager, i64 catalogPage) -> Self {
         return my;
     };
 
@@ -27,9 +56,47 @@ unique class Table {
         const usize column_index = (column as usize)!;
         let key = row.get(column_index)!;
         let __insert = (await index.insert(key.clone(), id.clone()))!;
+        let __persisted = (await my.persistIndexRoot(index))!;
       };
 
       return id;
+    };
+
+    // After an insert, an index whose root split has a new root
+    // page that only lives in its in-memory metadata. Persist it
+    // into the catalog entry so a reopened database keeps the whole
+    // tree. Tables built without a catalog (catalog_page < 0, e.g.
+    // in unit tests) skip this; their indexes are session-local.
+    private async fn persistIndexRoot(Index index) -> bool! {
+      const i64 new_root = index.takeRootPageChange();
+      if new_root < 0 {
+        return true;
+      };
+      if my.catalog_page < 0 {
+        return true;
+      };
+      let catalog_heap = new TableHeap(my.pager, my.catalog_page);
+      let catalog = new Catalog($catalog_heap);
+      return await catalog.updateIndexRootPage(
+          my.schema.name.cstr(), my.schema.name.len(),
+          index.getSchema().name, new_root);
+    };
+
+    // Finds a row's RecordId through a named index. The caller
+    // names the index; there is no planner or automatic selection.
+    async fn findByIndex(
+        immutable uni_string name, immutable DBValue key
+    ) -> RecordId! {
+      foreach index in my.indexes {
+        if indexNameMatches(index.getSchema().name, name) {
+          return await index.find(key);
+        };
+      };
+      return new Error("Index not found on table");
+    };
+
+    async fn getById(immutable RecordId id) -> Row! {
+      return await my.read(id);
     };
 
     async fn read(immutable RecordId id) -> Row! {

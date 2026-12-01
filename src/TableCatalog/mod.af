@@ -6,7 +6,8 @@ import {encodedSize, encode, decode} from "./EntryCodec.af" under codec;
 import owned from "Memory";
 import {own} from "Memory" under box;
 import vector from "Collections/Vector";
-import IndexMetadata from "../Index";
+import IndexMetadata, IndexSchema from "../Index";
+import RecordId from "../Record";
 
 unique class TableCatalogEntry {
   uni_string name = $name;
@@ -94,6 +95,127 @@ unique class Catalog {
         };
     };
 };
+
+    // The RecordId a named table's entry is stored under in the
+    // catalog heap. Nothing outside the catalog references entries
+    // by id; this exists so entries can be rewritten in place.
+    private async fn findEntryId(
+        immutable adr name, i32 name_size
+    ) -> RecordId! {
+      let scan = my.heap.scan();
+
+      while true {
+        let next = await scan.next();
+
+        if next.isNone() {
+            return new Error("Table not found");
+        };
+
+        let heap_record = $next.toResult("Failed to get record")!;
+        const let entry = codec.decode(
+            heap_record.record.data,
+            heap_record.record.size
+        )!;
+
+        if tableNameMatches(entry.name, name, name_size) {
+            return new RecordId(
+                heap_record.pageId, heap_record.slotId);
+        };
+      };
+    };
+
+    // Rewrites a table's catalog entry with a new index list,
+    // keeping its name, first page, and schema. The replacement
+    // record is encoded first; the old record is then removed and
+    // the new one inserted (insert chains to a fresh page when the
+    // catalog page is full, and a grown entry may not fit back into
+    // the old slot's page).
+    private async fn rewriteEntry(
+        immutable adr name, i32 name_size,
+        vector::<IndexMetadata> &&new_indexes
+    ) -> bool! {
+      let entry = (await my.findTable(name, name_size))!;
+      const RecordId old_id =
+          (await my.findEntryId(name, name_size))!;
+
+      immutable adr entry_name = entry.name.cstr();
+      const i64 first_page = entry.firstPage;
+      let name_copy = new uni_string(entry_name);
+      let table_schema = $entry.getSchema();
+
+      let new_entry = new TableCatalogEntry(
+          $name_copy, first_page, $table_schema, $new_indexes);
+
+      const u32 size = codec.encodedSize(new_entry)!;
+      const i32 size_bytes = (size as i32)!;
+      let bytes = af_malloc(size_bytes);
+      let written = codec.encode(new_entry, bytes)!;
+
+      if written != size {
+        af_free(bytes);
+        return new Error("Catalog entry encode size mismatch");
+      };
+
+      let __removed = (await my.heap.remove(old_id))!;
+      let __id = (await my.heap.insert(bytes, size))!;
+      af_free(bytes);
+
+      return true;
+    };
+
+    // Attaches a new index to a table's catalog entry. root_page is
+    // the already-allocated root page of the index tree. Returns
+    // the metadata as stored.
+    async fn addIndex(
+        immutable adr table_name, i32 table_name_size,
+        IndexSchema &&schema, i64 root_page
+    ) -> IndexMetadata! {
+      let entry = (await my.findTable(table_name, table_name_size))!;
+
+      let result_metadata =
+          new IndexMetadata(schema.clone(), root_page);
+
+      let new_indexes = new vector::<IndexMetadata>();
+      foreach existing in entry.indexes {
+        new_indexes.push_back(existing.clone());
+      };
+      let entry_metadata = new IndexMetadata($schema, root_page);
+      new_indexes.push_back($entry_metadata);
+
+      let __rewritten = (await my.rewriteEntry(
+          table_name, table_name_size, $new_indexes))!;
+
+      return result_metadata;
+    };
+
+    // Persists a changed index root page (after a root split) into
+    // the table's catalog entry.
+    async fn updateIndexRootPage(
+        immutable adr table_name, i32 table_name_size,
+        immutable uni_string index_name, i64 root_page
+    ) -> bool! {
+      let entry = (await my.findTable(table_name, table_name_size))!;
+
+      mutable bool found = false;
+      let new_indexes = new vector::<IndexMetadata>();
+      foreach existing in entry.indexes {
+        let cloned = existing.clone();
+        if tableNameMatches(
+            cloned.getSchema().name,
+            index_name.cstr(), index_name.len()) {
+          cloned.setRootPage(root_page);
+          found = true;
+        };
+        new_indexes.push_back($cloned);
+      };
+
+      if !found {
+        return new Error("Index not found in catalog entry");
+      };
+
+      return await my.rewriteEntry(
+          table_name, table_name_size, $new_indexes);
+    };
 
     fn close() -> i32 {
         return my.heap.close();
