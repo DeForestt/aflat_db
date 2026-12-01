@@ -71,8 +71,7 @@ private fn encodedSize(immutable TableSchema schema, immutable Row row) -> u32! 
 
 export fn encode(immutable TableSchema schema, immutable Row row) -> Record! {
   let size = encodedSize(schema, row)!;
-  const i32 size_bytes = (size as i32)!;
-  let bytes = af_malloc(size_bytes);
+  let bytes = af_malloc(size);
   mutable let cursor = bytes;
   
   let column_count = schema.columnCount();
@@ -134,7 +133,8 @@ export fn encode(immutable TableSchema schema, immutable Row row) -> Record! {
         let text_size = v.len();
         af_memcpy(cursor, ?text_size, 4);
         cursor = cursor + 4;
-        af_memcpy(cursor, v.cstr(), text_size);
+        const usize text_size_bytes = (text_size as usize)!;
+        af_memcpy(cursor, v.cstr(), text_size_bytes);
         cursor = cursor + text_size;
       }
     };
@@ -248,8 +248,9 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
             return new Error("Truncated text value");
           };
 
-          let text_bytes = af_malloc(text_size + 1);
-          af_memcpy(text_bytes, cursor, text_size);
+          const usize text_size_bytes = (text_size as usize)!;
+          let text_bytes = af_malloc(text_size_bytes + 1);
+          af_memcpy(text_bytes, cursor, text_size_bytes);
           (text_bytes + text_size) =: '\0';
 
           let text = new uni_string(text_bytes);

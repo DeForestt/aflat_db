@@ -69,8 +69,7 @@ export fn register() -> void {
         test.it("returns the number of bytes written by encode", fn () {
             let entry = catalogCodecUsersEntry();
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr bytes = af_malloc(size_bytes);
+            const adr bytes = af_malloc(size);
 
             const u32 written = codec.encode(entry, bytes)!;
 
@@ -82,8 +81,7 @@ export fn register() -> void {
         test.it("encodes the expected catalog bytes", fn () {
             let entry = catalogCodecUsersEntry();
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr actual = af_malloc(size_bytes);
+            const adr actual = af_malloc(size);
             const u32 written = codec.encode(entry, actual)!;
 
             const adr expected = af_malloc(49);
@@ -129,8 +127,7 @@ export fn register() -> void {
         test.it("round trips a table catalog entry", fn () {
             let entry = catalogCodecAllTypesEntry();
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr bytes = af_malloc(size_bytes);
+            const adr bytes = af_malloc(size);
             let __written = codec.encode(entry, bytes)!;
 
             let decoded = codec.decode(bytes, size)!;
@@ -179,8 +176,7 @@ export fn register() -> void {
         test.it("reads legacy entries without index metadata", fn () {
             let entry = catalogCodecUsersEntry();
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr bytes = af_malloc(size_bytes);
+            const adr bytes = af_malloc(size);
             let __written = codec.encode(entry, bytes)!;
             let decoded = codec.decode(bytes, 45)!;
             test.assertEqual(0, decoded.indexes.count());
@@ -198,8 +194,7 @@ export fn register() -> void {
             entry.indexes.push_back(new IndexMetadata(
                 new IndexSchema(new uni_string("name_idx"), 1, false), #43));
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr bytes = af_malloc(size_bytes + 1);
+            const adr bytes = af_malloc(size + 1);
             test.assertEqual(size, codec.encode(entry, bytes)!);
             let decoded = codec.decode(bytes, size)!;
             test.assertEqual(2, decoded.indexes.count());
@@ -246,8 +241,7 @@ export fn register() -> void {
         test.it("rejects malformed catalog data", fn () {
             let entry = catalogCodecUsersEntry();
             const u32 size = codec.encodedSize(entry)!;
-            const i32 size_bytes = (size as i32)!;
-            const adr bytes = af_malloc(size_bytes + 1);
+            const adr bytes = af_malloc(size + 1);
             let __written = codec.encode(entry, bytes)!;
             (bytes + size) =: '\0';
 

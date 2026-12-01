@@ -54,8 +54,7 @@ export fn register() -> void {
         test.it("compacts and retries before allocating another page", fn () {
             const adr path = "/tmp/aflat-db-table-heap-compact-retry-test.db";
             const u32 large_size = 2000;
-            const i32 large_buffer = (large_size as i32)!;
-            const adr bytes = af_malloc(large_buffer);
+            const adr bytes = af_malloc(large_size);
             mutable adr cursor = bytes;
             mutable i32 index = 0;
             while index < large_size {
@@ -131,8 +130,7 @@ export fn register() -> void {
         test.it("allocates, links, and follows an overflow page", fn () {
             const adr path = "/tmp/aflat-db-table-heap-overflow-test.db";
             const u32 full_record_size = 4096 - 16 - 8;
-            const i32 full_record_buffer = (full_record_size as i32)!;
-            const adr full_record = af_malloc(full_record_buffer);
+            const adr full_record = af_malloc(full_record_size);
             mutable adr cursor = full_record;
             mutable i32 index = 0;
             while index < full_record_size {
@@ -186,8 +184,7 @@ export fn register() -> void {
         test.it("serializes concurrent inserts across heap handles", fn () {
             const adr path = "/tmp/aflat-db-table-heap-concurrent-test.db";
             const u32 record_size = 1000;
-            const i32 record_buffer = (record_size as i32)!;
-            const adr bytes = af_malloc(record_buffer);
+            const adr bytes = af_malloc(record_size);
             mutable adr cursor = bytes;
             mutable i32 index = 0;
             while index < record_size {
@@ -260,8 +257,7 @@ export fn register() -> void {
         test.it("reads records across heap pages by record ID", fn () {
             const adr path = "/tmp/aflat-db-table-heap-read-test.db";
             const u32 full_record_size = 4096 - 16 - 8;
-            const i32 full_record_buffer = (full_record_size as i32)!;
-            const adr full_record = af_malloc(full_record_buffer);
+            const adr full_record = af_malloc(full_record_size);
             mutable adr cursor = full_record;
             mutable i32 index = 0;
             while index < full_record_size {

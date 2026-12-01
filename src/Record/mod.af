@@ -29,11 +29,11 @@ unique class RecordView {
 
 
 unique class Record {
-  adr data = af_malloc(view.size as wrap i32);
+  adr data = af_malloc(view.size);
   u32 size = view.size;
 
   fn init(immutable RecordView view) {
-    af_memcpy(my.data, view.data, my.size as wrap i32);
+    af_memcpy(my.data, view.data, my.size);
     return my;
   };
 

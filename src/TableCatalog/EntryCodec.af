@@ -50,7 +50,8 @@ export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> u32!
   cursor = cursor + 4;
   
   // now we copy the actual name
-  af_memcpy(cursor, schema.name.cstr(), table_name_length);
+  const usize table_name_length_bytes = (table_name_length as usize)!;
+  af_memcpy(cursor, schema.name.cstr(), table_name_length_bytes);
 
   cursor = cursor + table_name_length;
 
@@ -71,7 +72,8 @@ export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> u32!
     af_memcpy(cursor, ?column_name_length, 4);
     cursor = cursor + 4;
 
-    af_memcpy(cursor, column.name.cstr(), column_name_length);
+    const usize column_name_length_bytes = (column_name_length as usize)!;
+    af_memcpy(cursor, column.name.cstr(), column_name_length_bytes);
     cursor = cursor + column_name_length;
 
     let type_tag = column.type.toTypeTag();
@@ -92,7 +94,8 @@ export fn encode(immutable TableCatalogEntry schema, mutable adr cursor) -> u32!
     let name_length = index_schema.name.len();
     af_memcpy(cursor, ?name_length, 4);
     cursor = cursor + 4;
-    af_memcpy(cursor, index_schema.name.cstr(), name_length);
+    const usize name_length_bytes = (name_length as usize)!;
+    af_memcpy(cursor, index_schema.name.cstr(), name_length_bytes);
     cursor = cursor + name_length;
 
     let column = index_schema.column;
@@ -128,8 +131,9 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
     return new Error("Truncated table name");
   };
 
-  const adr table_name_bytes = af_malloc(table_name_length + 1);
-  af_memcpy(table_name_bytes, cursor, table_name_length);
+  const usize table_name_length_bytes = (table_name_length as usize)!;
+  const adr table_name_bytes = af_malloc(table_name_length_bytes + 1);
+  af_memcpy(table_name_bytes, cursor, table_name_length_bytes);
   (table_name_bytes + table_name_length) =: '\0';
   let table_name = new uni_string(table_name_bytes);
   af_free(table_name_bytes);
@@ -175,8 +179,9 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
       return new Error("Truncated column name");
     };
 
-    const adr column_name_bytes = af_malloc(column_name_length + 1);
-    af_memcpy(column_name_bytes, cursor, column_name_length);
+    const usize column_name_length_bytes = (column_name_length as usize)!;
+    const adr column_name_bytes = af_malloc(column_name_length_bytes + 1);
+    af_memcpy(column_name_bytes, cursor, column_name_length_bytes);
     (column_name_bytes + column_name_length) =: '\0';
     let column_name = new uni_string(column_name_bytes);
     af_free(column_name_bytes);
@@ -234,8 +239,9 @@ export fn decode(immutable adr bytes, u32 size) -> TableCatalogEntry! {
         return new Error("Truncated index metadata");
       };
 
-      let name_bytes = af_malloc(name_length + 1);
-      af_memcpy(name_bytes, cursor, name_length);
+      const usize name_length_bytes = (name_length as usize)!;
+      let name_bytes = af_malloc(name_length_bytes + 1);
+      af_memcpy(name_bytes, cursor, name_length_bytes);
       (name_bytes + name_length) =: '\0';
       let index_name = new uni_string(name_bytes);
       af_free(name_bytes);

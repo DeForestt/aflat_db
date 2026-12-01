@@ -27,7 +27,8 @@ unique class Pager {
 
   async fn readHeader() -> bool! {
     const i32 header_size = 40;
-    const adr bytes = af_malloc(header_size);
+    const usize header_size_bytes = (header_size as usize)!;
+    const adr bytes = af_malloc(header_size_bytes);
     const i64 read = await my.file.readBytesAtAsync(
         bytes, header_size, #0);
 
@@ -64,7 +65,8 @@ unique class Pager {
 
   private async fn writeHeader() -> bool! {
     const i32 header_size = 40;
-    const adr bytes = af_malloc(header_size);
+    const usize header_size_bytes = (header_size as usize)!;
+    const adr bytes = af_malloc(header_size_bytes);
 
     af_memcpy(bytes,      ?my.header.magic,        8);
     af_memcpy(bytes + 8,  ?my.header.version,      4);
@@ -97,8 +99,9 @@ unique class Pager {
     my.allocating = true;
 
     let id = my.header.pageCount;
-    let page_size = my.header.pageSize;   
-    let page = new Page(id, page_size);
+    let page_size = my.header.pageSize;
+    const usize page_size_bytes = (page_size as usize)!;
+    let page = new Page(id, page_size_bytes);
 
     let page_result = await my.writePage(page);
     if page_result.isErr() {
@@ -123,7 +126,9 @@ unique class Pager {
     if ( id <=0 ) | (id >= my.header.pageCount)
       return new Error("Attempt to read invalid page");
     
-    let page = new Page(id, my.header.pageSize);
+    let page_size = my.header.pageSize;
+    const usize page_size_bytes = (page_size as usize)!;
+    let page = new Page(id, page_size_bytes);
     const let offset = id * my.header.pageSize;
     
     let read = await my.file.readBytesAtAsync(
