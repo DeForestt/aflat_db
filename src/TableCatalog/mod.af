@@ -147,8 +147,7 @@ unique class Catalog {
           $name_copy, first_page, $table_schema, $new_indexes);
 
       const u32 size = codec.encodedSize(new_entry)!;
-      const i32 size_bytes = (size as i32)!;
-      let bytes = af_malloc(size_bytes);
+      let bytes = af_malloc(size);
       let written = codec.encode(new_entry, bytes)!;
 
       if written != size {
