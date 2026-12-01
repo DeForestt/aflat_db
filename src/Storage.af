@@ -56,7 +56,8 @@ export async fn verifyDatabase(const adr path) -> bool! {
         return new Error("Invalid database file size");
     };
 
-    const adr bytes = af_malloc(expected_file_size);
+    const usize expected_file_size_bytes = (expected_file_size as usize)!;
+    const adr bytes = af_malloc(expected_file_size_bytes);
     const i64 bytes_read = await file.readBytesAtAsync(
         bytes, expected_file_size, #0);
     file.close();
