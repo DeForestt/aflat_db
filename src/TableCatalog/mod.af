@@ -58,8 +58,7 @@ unique class Catalog {
 
     async fn addTable(TableCatalogEntry entry) -> bool! {
       const u32 size = codec.encodedSize(entry)!;
-      const i32 size_bytes = (size as i32)!;
-      let bytes = af_malloc(size_bytes);
+      let bytes = af_malloc(size);
       let written = codec.encode(entry, bytes)!;
 
       if written != size {
