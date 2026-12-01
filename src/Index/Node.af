@@ -125,8 +125,9 @@ export fn writeKey(mutable adr cursor, immutable DBValue key) -> u32! {
       const u8 tag = 5;
       af_memcpy(cursor, ?tag, 1);
       const i32 len = value.len();
+      const usize len_bytes = (len as usize)!;
       af_memcpy(cursor + 1, ?len, 4);
-      af_memcpy(cursor + 5, value.cstr(), len);
+      af_memcpy(cursor + 5, value.cstr(), len_bytes);
       const i32 total = len + 5;
       return (total as u32)!;
     }
@@ -171,9 +172,10 @@ export fn readKey(immutable adr cursor) -> DBValue! {
     if len < 0 {
       return new Error("Invalid index key text length");
     };
-    const adr bytes = af_malloc(len + 1);
-    af_memcpy(bytes, cursor + 5, len);
-    (bytes + len) =: '\0';
+    const usize len_bytes = (len as usize)!;
+    const adr bytes = af_malloc(len_bytes + 1);
+    af_memcpy(bytes, cursor + 5, len_bytes);
+    (bytes + len_bytes) =: '\0';
     let text = new uni_string(bytes);
     af_free(bytes);
     return db_value.Text($text);
