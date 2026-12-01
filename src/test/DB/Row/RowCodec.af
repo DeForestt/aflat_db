@@ -43,7 +43,8 @@ fn rowCodecOneColumnSchema(DBType &&type, bool nullable) -> TableSchema {
 };
 
 fn rowCodecZeroRecord(i32 size) -> Record {
-    const adr bytes = af_malloc(size);
+    const usize size_bytes = (size as usize).unwrap();
+    const adr bytes = af_malloc(size_bytes);
     mutable adr cursor = bytes;
     for i32 i = 0; i < size; i++ {
         cursor =: '\0';
