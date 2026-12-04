@@ -2,9 +2,13 @@
 .needs <std>
 import vector from "Collections/Vector";
 import DBValue from "../DBValue";
+import uni_string from "uni_string";
+import Error from "Utils/Error";
+import TableSchema from "../Schemas";
 
 unique class Row {
   vector::<DBValue> values = $values;
+  private vector::<uni_string> column_names = new vector::<uni_string>();
 
   fn init(vector::<DBValue> &&values) -> Self {
     return my;
@@ -16,6 +20,45 @@ unique class Row {
 
   fn get(usize i) -> &DBValue! {
     return my.values.get(i).toResult("Failed To find Expected DBValue");
+  };
+
+  // Copy names so a decoded row does not borrow its table's schema.
+  fn setSchema(immutable TableSchema schema) -> void {
+    if my.column_names.count() != 0 return;
+    for usize i = 0; i < schema.columnCount(); i++ {
+      let column = schema.column(i).expect("Expected schema column");
+      my.column_names.push_back(column.name.clone());
+    };
+  };
+
+  private fn columnIndex(immutable uni_string name) -> usize! {
+    for usize i = 0; i < my.column_names.count(); i++ {
+      let candidate = my.column_names.get(i).expect("Expected column name");
+      if candidate.len() == name.len() {
+        mutable adr left = candidate.cstr();
+        mutable adr right = name.cstr();
+        mutable bool matches = true;
+        for i32 j = 0; j < name.len(); j++ {
+          if (left as char) != (right as char) {
+            matches = false;
+          };
+          left = left + 1;
+          right = right + 1;
+        };
+        if matches return i;
+      };
+    };
+    return new Error("Column not found in row");
+  };
+
+  fn getByName(immutable uni_string name) -> &DBValue! {
+    let index = my.columnIndex(name)!;
+    return my.values.get(index).toResult("Failed to find expected DBValue");
+  };
+
+  fn getByName(uni_string &&name) -> &DBValue! {
+    let index = my.columnIndex(name)!;
+    return my.values.get(index).toResult("Failed to find expected DBValue");
   };
 
   fn next() -> local &DBValue? {

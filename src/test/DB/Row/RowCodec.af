@@ -98,6 +98,16 @@ export fn register() -> void {
             let decoded = row_codec.decode(schema, encoded)!;
 
             test.assertEqual(6, decoded.count());
+            let id_name = `id`;
+            let note_name = `note`;
+            let missing_name = `missing`;
+            let uppercase_name = `ID`;
+            test.assertEqual(42, decoded.getByName(id_name)!.asInt()!);
+            test.assertEqual(42, decoded.getByName(`id`)!.asInt()!);
+            test.assertTrue(decoded.getByName(note_name)!.isNull());
+            test.assertTrue(decoded.getByName(missing_name).isErr());
+            test.assertTrue(decoded.getByName(uppercase_name).isErr());
+            test.assertTrue(row.getByName(id_name).isErr());
 
             match decoded.get(0)! {
                 Int(value) => { test.assertEqual(42, value); },
