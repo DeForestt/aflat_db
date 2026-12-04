@@ -34,19 +34,7 @@ unique class Row {
   private fn columnIndex(immutable uni_string name) -> usize! {
     for usize i = 0; i < my.column_names.count(); i++ {
       let candidate = my.column_names.get(i).expect("Expected column name");
-      if candidate.len() == name.len() {
-        mutable adr left = candidate.cstr();
-        mutable adr right = name.cstr();
-        mutable bool matches = true;
-        for i32 j = 0; j < name.len(); j++ {
-          if (left as char) != (right as char) {
-            matches = false;
-          };
-          left = left + 1;
-          right = right + 1;
-        };
-        if matches return i;
-      };
+      if candidate.equals(name) return i;
     };
     return new Error("Column not found in row");
   };
