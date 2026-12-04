@@ -268,5 +268,6 @@ export fn decode(immutable TableSchema schema, immutable Record record) -> Row! 
     };
 
     let row = new Row($values);
+    row.setSchema(schema);
     return row;
 };

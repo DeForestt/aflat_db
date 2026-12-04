@@ -13,28 +13,6 @@ import DBValue from "../DBValue";
 import Error from "Utils/Error";
 import uni_string from "uni_string";
 
-private fn indexNameMatches(
-    immutable uni_string stored_name,
-    immutable uni_string requested_name
-) -> bool {
-    if stored_name.len() != requested_name.len() {
-        return false;
-    };
-
-    mutable adr stored_cursor = stored_name.cstr();
-    mutable adr requested_cursor = requested_name.cstr();
-
-    for i32 i = 0; i < requested_name.len(); i++ {
-        if (stored_cursor as char) != (requested_cursor as char) {
-            return false;
-        };
-        stored_cursor = stored_cursor + 1;
-        requested_cursor = requested_cursor + 1;
-    };
-
-    return true;
-};
-
 unique class Table {
     private TableHeap heap = $heap;
     private TableSchema schema = $schema;
@@ -88,7 +66,7 @@ unique class Table {
         immutable uni_string name, immutable DBValue key
     ) -> RecordId! {
       foreach index in my.indexes {
-        if indexNameMatches(index.getSchema().name, name) {
+        if index.getSchema().name.equals(name) {
           return await index.find(key);
         };
       };

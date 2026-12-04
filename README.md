@@ -67,6 +67,7 @@ let updated_row = new Row([
 
 let stored = (await users.read(id))
     .expect("unable to read updated row");
+let name = stored.getByName(`name`).expect("missing name column");
 database.close();
 ```
 
@@ -81,7 +82,10 @@ database.close();
 ```
 
 `update` keeps the row's record ID stable and validates the replacement row
-against the table schema. See `examples/basic.af` for the complete create,
+against the table schema. Rows returned by reads and scans support `getByName`
+with case-sensitive column names; an unknown name returns an error. Rows created
+with `new Row(values)` have no column names until decoded from a table, and can
+still be accessed by index with `get`. See `examples/basic.af` for the complete create,
 insert, reopen, and scan flow.
 
 ## Development
