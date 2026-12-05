@@ -12,6 +12,7 @@ import {register} from "./DB/Row/RowCodec" under row_codec_tests;
 import {register} from "./DB/TableCatalog/EntryCodec" under catalog_codec_tests;
 import {register} from "./DB/Index" under index_tests;
 import {register} from "./DB/IndexIntegration" under index_integration_tests;
+import {register} from "./DB/IndexMaintenance" under index_maintenance_tests;
 
 fn main() -> i32 {
     database_tests.register();
@@ -24,6 +25,7 @@ fn main() -> i32 {
     catalog_codec_tests.register();
     index_tests.register();
     index_integration_tests.register();
+    index_maintenance_tests.register();
 
     test.summary();
     return 0;

@@ -83,21 +83,93 @@ unique class Table {
     };
 
     async fn remove(immutable RecordId id) -> bool! {
-      return await my.heap.remove(id);
+      // Read the row before deleting it: its values are the keys
+      // under which the indexes hold this record, and they are
+      // gone from the heap once the remove lands.
+      let old_row = (await my.read(id))!;
+      let __removed = (await my.heap.remove(id))!;
+
+      foreach index in my.indexes {
+        const i32 column = index.getSchema().column;
+        const usize column_index = (column as usize)!;
+        let key = old_row.get(column_index)!;
+        let owned_key = key.clone();
+        let __unindexed = (await index.remove(owned_key, id))!;
+      };
+
+      // Index.remove never merges or unlinks nodes, so a removal
+      // cannot change an index root page; there is nothing to
+      // persist here.
+      return true;
     };
 
     async fn removeAt(i64 pageId, u32 slotId) -> bool! {
-      return await my.heap.removeAt(pageId, slotId);
+      let id = new RecordId(pageId, slotId);
+      return await my.remove(id);
     };
 
     async fn update(immutable RecordId id, immutable Row row) -> bool! {
-      let record = row_codec.encode(my.schema, row)!;
-      return await my.heap.update(id, record.data, record.size);
+      return await my.updateRow(id, row);
     };
 
     async fn updateAt(i64 pageId, u32 slotId, immutable Row row) -> bool! {
+      return await my.updateRow(new RecordId(pageId, slotId), row);
+    };
+
+    // Replaces a row's contents and keeps every index in step.
+    // For each index whose key changed, the old (key, id) pair is
+    // removed and the new one inserted through the same path
+    // insert uses, root persistence included. Unique indexes are
+    // checked before anything is written, so an update onto a key
+    // another row already holds fails with the same error insert
+    // gives, and changes nothing.
+    private async fn updateRow(
+        immutable RecordId id, immutable Row row
+    ) -> bool! {
+      let old_row = (await my.read(id))!;
+
+      mutable bool duplicate = false;
+      foreach index in my.indexes {
+        const i32 column = index.getSchema().column;
+        const usize column_index = (column as usize)!;
+        if index.getSchema()._unique {
+          let old_key = old_row.get(column_index)!;
+          let new_key = row.get(column_index)!;
+          const i32 cmp = old_key.compare(new_key)!;
+          if cmp != 0 {
+            let probe_key = new_key.clone();
+            let existing = await index.find(probe_key);
+            if existing.isOk() {
+              duplicate = true;
+            };
+          };
+        };
+      };
+      if duplicate {
+        return new Error("Duplicate key for unique index");
+      };
+
       let record = row_codec.encode(my.schema, row)!;
-      return await my.heap.updateAt(pageId, slotId, record.data, record.size);
+      let __updated =
+          (await my.heap.update(id, record.data, record.size))!;
+
+      foreach index in my.indexes {
+        const i32 column = index.getSchema().column;
+        const usize column_index = (column as usize)!;
+        let old_key = old_row.get(column_index)!;
+        let new_key = row.get(column_index)!;
+        const i32 cmp = old_key.compare(new_key)!;
+        if cmp != 0 {
+          let old_owned = old_key.clone();
+          let __unindexed =
+              (await index.remove(old_owned, id))!;
+          let __indexed = (await index.insert(
+              new_key.clone(), id.clone()))!;
+          let __persisted = (await my.persistIndexRoot(index))!;
+        };
+      };
+
+      return true;
     };
     
     fn scan() -> RowScan {
