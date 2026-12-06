@@ -1,0 +1,345 @@
+.needs <std>
+.needs <test>
+.needs <asm.gs>
+
+import {describe, it, assertEqual, assertTrue} from "ATest" under test;
+import {createPager} from "../../Storage" under db;
+import Database from "../../mod";
+import TableSchema, ColumnSchema from "../../Schemas";
+import {Int, Text, Bool} from "../../Schemas/Types" under db_type;
+import DBValue from "../../DBValue";
+import {Int, Text, Bool} from "../../DBValue" under db_value;
+import Row from "../../Row";
+import RecordId from "../../Record";
+import vector from "Collections/Vector";
+import IndexSchema from "../../Index";
+import uni_string from "uni_string";
+
+// Schema for the maintenance tests: an Int id, a Text name the
+// tests index, and a Bool flag no index covers.
+fn maintSchema(immutable adr name) -> TableSchema {
+    let columns = new vector::<ColumnSchema>(3);
+    columns.push_back(new ColumnSchema(
+        new uni_string("id"), db_type.Int(), false));
+    columns.push_back(new ColumnSchema(
+        new uni_string("name"), db_type.Text(), false));
+    columns.push_back(new ColumnSchema(
+        new uni_string("active"), db_type.Bool(), false));
+    return new TableSchema(
+        new uni_string(name), $columns, new vector::<IndexSchema>());
+};
+
+fn maintRow(i32 id, immutable adr name, bool active) -> Row {
+    let values = new vector::<DBValue>(3);
+    values.push_back(db_value.Int(id));
+    values.push_back(db_value.Text(new uni_string(name)));
+    values.push_back(db_value.Bool(active));
+    return new Row($values);
+};
+
+fn maintAssertRowId(Row row, i32 expected) -> void {
+    match row.get(0).expect("missing id") {
+        Int(value) => { test.assertEqual(expected, value); },
+        _ => { test.assertTrue(false); }
+    };
+    return;
+};
+
+fn maintAssertRowName(Row row, immutable adr expected) -> void {
+    match row.get(1).expect("missing name") {
+        Text(value) => {
+            test.assertTrue(value.equals(new uni_string(expected)));
+        },
+        _ => { test.assertTrue(false); }
+    };
+    return;
+};
+
+fn maintNameKey(immutable adr name) -> DBValue {
+    return db_value.Text(new uni_string(name));
+};
+
+export fn register() -> void {
+    test.describe("Index maintenance on update and remove", fn () {
+        test.it("update moves the index entry to the new key", fn () {
+            const adr path = "/tmp/aflat-db-maint-update-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+            let bobby = maintRow(2, "Bobby", true);
+            let __bobby = (run inserter.insert(bobby))!;
+
+            let updater = (run database.table(`users`))!;
+            let renamed = maintRow(1, "Alicia", true);
+            let update_target = alice_id.clone();
+            let __updated = (run updater.update(
+                update_target, renamed))!;
+
+            let checker = (run database.table(`users`))!;
+            let old_key = maintNameKey("Alice");
+            test.assertTrue((run checker.findByIndex(
+                by_name, old_key)).isErr());
+            let new_key = maintNameKey("Alicia");
+            let found_id = (run checker.findByIndex(
+                by_name, new_key))!;
+            test.assertTrue(found_id.pageId == alice_id.pageId);
+            test.assertTrue(found_id.slotId == alice_id.slotId);
+            let row = (run checker.getById(found_id))!;
+            maintAssertRowId(row, 1);
+            maintAssertRowName(row, "Alicia");
+            let bobby_key = maintNameKey("Bobby");
+            let bobby_id = (run checker.findByIndex(
+                by_name, bobby_key))!;
+            let bobby_row = (run checker.getById(bobby_id))!;
+            maintAssertRowId(bobby_row, 2);
+            database.close();
+        });
+
+        test.it("updateAt moves the index entry to the new key", fn () {
+            const adr path = "/tmp/aflat-db-maint-updateat-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+
+            let updater = (run database.table(`users`))!;
+            let renamed = maintRow(1, "Alicia", true);
+            let __updated = (run updater.updateAt(
+                alice_id.pageId, alice_id.slotId, renamed))!;
+
+            let checker = (run database.table(`users`))!;
+            let old_key = maintNameKey("Alice");
+            test.assertTrue((run checker.findByIndex(
+                by_name, old_key)).isErr());
+            let new_key = maintNameKey("Alicia");
+            let found_id = (run checker.findByIndex(
+                by_name, new_key))!;
+            test.assertTrue(found_id.pageId == alice_id.pageId);
+            test.assertTrue(found_id.slotId == alice_id.slotId);
+            let row = (run checker.getById(found_id))!;
+            maintAssertRowName(row, "Alicia");
+            database.close();
+        });
+
+        test.it("remove deletes the index entry", fn () {
+            const adr path = "/tmp/aflat-db-maint-remove-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+            let bobby = maintRow(2, "Bobby", true);
+            let __bobby = (run inserter.insert(bobby))!;
+
+            let remover = (run database.table(`users`))!;
+            let remove_target = alice_id.clone();
+            let __removed = (run remover.remove(remove_target))!;
+
+            let checker = (run database.table(`users`))!;
+            let alice_key = maintNameKey("Alice");
+            test.assertTrue((run checker.findByIndex(
+                by_name, alice_key)).isErr());
+            let bobby_key = maintNameKey("Bobby");
+            let bobby_id = (run checker.findByIndex(
+                by_name, bobby_key))!;
+            let bobby_row = (run checker.getById(bobby_id))!;
+            maintAssertRowId(bobby_row, 2);
+
+            // A later insert may reuse the removed row's slot; the
+            // stale key must not start resolving to the new row.
+            let carol_inserter = (run database.table(`users`))!;
+            let carol = maintRow(3, "Carol", true);
+            let __carol = (run carol_inserter.insert(carol))!;
+            let rechecker = (run database.table(`users`))!;
+            let stale_key = maintNameKey("Alice");
+            test.assertTrue((run rechecker.findByIndex(
+                by_name, stale_key)).isErr());
+            let carol_key = maintNameKey("Carol");
+            let carol_id = (run rechecker.findByIndex(
+                by_name, carol_key))!;
+            let carol_row = (run rechecker.getById(carol_id))!;
+            maintAssertRowId(carol_row, 3);
+            database.close();
+        });
+
+        test.it("removeAt deletes the index entry", fn () {
+            const adr path = "/tmp/aflat-db-maint-removeat-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+
+            let remover = (run database.table(`users`))!;
+            let __removed = (run remover.removeAt(
+                alice_id.pageId, alice_id.slotId))!;
+
+            let checker = (run database.table(`users`))!;
+            let alice_key = maintNameKey("Alice");
+            test.assertTrue((run checker.findByIndex(
+                by_name, alice_key)).isErr());
+            database.close();
+        });
+
+        test.it("update of a non-indexed column leaves the index untouched", fn () {
+            const adr path = "/tmp/aflat-db-maint-nonindexed-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+
+            // Only the id and active columns change; the indexed
+            // name column keeps its value.
+            let updater = (run database.table(`users`))!;
+            let changed = maintRow(7, "Alice", false);
+            let update_target = alice_id.clone();
+            let __updated = (run updater.update(
+                update_target, changed))!;
+
+            let checker = (run database.table(`users`))!;
+            let key = maintNameKey("Alice");
+            let found_id = (run checker.findByIndex(by_name, key))!;
+            test.assertTrue(found_id.pageId == alice_id.pageId);
+            test.assertTrue(found_id.slotId == alice_id.slotId);
+            let row = (run checker.getById(found_id))!;
+            maintAssertRowId(row, 7);
+            maintAssertRowName(row, "Alice");
+            database.close();
+        });
+
+        test.it("update onto a key another row holds fails like insert", fn () {
+            const adr path = "/tmp/aflat-db-maint-unique-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+            let bobby = maintRow(2, "Bobby", true);
+            let bobby_id = (run inserter.insert(bobby))!;
+
+            // The reference behavior: insert rejects the duplicate.
+            let dup_inserter = (run database.table(`users`))!;
+            let dupe = maintRow(3, "Alice", true);
+            test.assertTrue((run dup_inserter.insert(dupe)).isErr());
+
+            let updater = (run database.table(`users`))!;
+            let stolen = maintRow(2, "Alice", true);
+            let update_target = bobby_id.clone();
+            test.assertTrue((run updater.update(
+                update_target, stolen)).isErr());
+
+            // Nothing moved: both keys still resolve to their
+            // original rows, and Bobby's row is unchanged.
+            let checker = (run database.table(`users`))!;
+            let alice_key = maintNameKey("Alice");
+            let found_alice = (run checker.findByIndex(
+                by_name, alice_key))!;
+            test.assertTrue(found_alice.pageId == alice_id.pageId);
+            test.assertTrue(found_alice.slotId == alice_id.slotId);
+            let bobby_key = maintNameKey("Bobby");
+            let found_bobby = (run checker.findByIndex(
+                by_name, bobby_key))!;
+            test.assertTrue(found_bobby.pageId == bobby_id.pageId);
+            test.assertTrue(found_bobby.slotId == bobby_id.slotId);
+            let bobby_row = (run checker.getById(found_bobby))!;
+            maintAssertRowName(bobby_row, "Bobby");
+            database.close();
+        });
+
+        test.it("update then remove leaves no index residue", fn () {
+            const adr path = "/tmp/aflat-db-maint-residue-test.db";
+            let pager = (run db.createPager(path))!;
+            let database = new Database($pager);
+            let by_name = new uni_string("by_name");
+
+            let schema = maintSchema("users");
+            let __users = (run database.createTable($schema))!;
+            let idx_schema = new IndexSchema(
+                new uni_string("by_name"), 1, true);
+            let __index = (run database.createIndex(
+                `users`, $idx_schema))!;
+
+            let inserter = (run database.table(`users`))!;
+            let alice = maintRow(1, "Alice", true);
+            let alice_id = (run inserter.insert(alice))!;
+
+            let updater = (run database.table(`users`))!;
+            let renamed = maintRow(1, "Alicia", true);
+            let update_target = alice_id.clone();
+            let __updated = (run updater.update(
+                update_target, renamed))!;
+
+            let remover = (run database.table(`users`))!;
+            let remove_target = alice_id.clone();
+            let __removed = (run remover.remove(remove_target))!;
+
+            let checker = (run database.table(`users`))!;
+            let old_key = maintNameKey("Alice");
+            test.assertTrue((run checker.findByIndex(
+                by_name, old_key)).isErr());
+            let new_key = maintNameKey("Alicia");
+            test.assertTrue((run checker.findByIndex(
+                by_name, new_key)).isErr());
+            database.close();
+        });
+    });
+    return;
+};
