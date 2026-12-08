@@ -9,7 +9,7 @@ import Pager from "../Pager";
 import Error from "Utils/Error";
 import {reject, resultWrapper} from "Utils/result" under result;
 import vector from "Collections/Vector";
-import LockGuard from "concurrency";
+import AsyncLockGuard from "concurrency";
 import IndexNode, NodeEntry from "./Node.af";
 import {createNode, openNode, entriesFit, entryBytes, keySize,
         comparePair, lowerBound, upperBound} from "./Node.af" under node;
@@ -435,13 +435,13 @@ unique class Index {
     };
 
     async fn insert(DBValue &&key, RecordId &&id) -> bool! {
-      const LockGuard __guard =
+      const AsyncLockGuard __guard =
           await my.pager.operationGuard();
       return await my.insertUnlocked($key, $id);
     };
 
     async fn find(immutable DBValue key) -> RecordId! {
-      const LockGuard __guard =
+      const AsyncLockGuard __guard =
           await my.pager.operationGuard();
       return await my.findUnlocked(key);
     };
@@ -449,7 +449,7 @@ unique class Index {
     async fn remove(
         immutable DBValue key, immutable RecordId id
     ) -> bool! {
-      const LockGuard __guard =
+      const AsyncLockGuard __guard =
           await my.pager.operationGuard();
       return await my.removeUnlocked(key, id);
     };

@@ -5,7 +5,7 @@ import Page from "./Page";
 import File from "files";
 import DBHeader from "../DBFile";
 import Error from "Utils/Error";
-import AsyncLock, LockGuard from "concurrency";
+import AsyncLock, AsyncLockGuard from "concurrency";
 
 unique class Pager {
   private File file = $file;
@@ -21,7 +21,7 @@ unique class Pager {
     return my.header.catalogPage;
   };
 
-  async fn operationGuard() -> LockGuard {
+  async fn operationGuard() -> AsyncLockGuard {
     return await my.operationLock.guard();
   };
 
