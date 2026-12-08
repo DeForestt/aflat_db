@@ -3,7 +3,7 @@ import Pager from "../Pager";
 import RecordId, RecordView, Record from "../Record";
 import {open, create} from "../Pager/SlottedPage" under slotted;
 import {resultWrapper, accept, reject} from "Utils/result" under res;
-import LockGuard from "concurrency";
+import AsyncLockGuard from "concurrency";
 import TableScan from "./TableScan";
 import view from "Memory";
 import {loan} from "Memory" under box;
@@ -18,7 +18,7 @@ unique class TableHeap {
     };
 
     async fn insert(immutable adr bytes, u32 size) -> RecordId! {
-        const LockGuard __guard =
+        const AsyncLockGuard __guard =
             await my.pager.operationGuard();
 
         if (size + 8) > (4096 - 16) {
@@ -87,7 +87,7 @@ unique class TableHeap {
     };
 
     async fn read(immutable RecordId id) -> Record! {
-        const LockGuard __guard =
+        const AsyncLockGuard __guard =
             await my.pager.operationGuard();
 
         let raw = (await my.pager.readPage(id.pageId))!;
@@ -101,7 +101,7 @@ unique class TableHeap {
     };
 
     async fn removeAt(i64 pageId, u32 slotId) -> bool! {
-        const LockGuard __guard =
+        const AsyncLockGuard __guard =
             await my.pager.operationGuard();
 
         let raw = (await my.pager.readPage(pageId))!;
@@ -120,7 +120,7 @@ unique class TableHeap {
     };
 
     async fn updateAt(i64 pageId, u32 slotId, immutable adr bytes, u32 size) -> bool! {
-      const LockGuard __guard =
+      const AsyncLockGuard __guard =
           await my.pager.operationGuard();
 
       let raw = (await my.pager.readPage(pageId))!;
@@ -135,7 +135,7 @@ unique class TableHeap {
     };
 
     async fn readRawPage(i64 pageId) -> Page! {
-      const LockGuard __guard =
+      const AsyncLockGuard __guard =
           await my.pager.operationGuard();
       return await my.pager.readPage(pageId);
     };
